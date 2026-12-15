@@ -47,6 +47,7 @@ let stopReader: (() => void) | undefined
 let epoch = Date.now() - performance.now()
 const now = () => Math.round(epoch + performance.now())
 const available = process.platform === 'win32' && !testing
+let focusBeforeCapture: BrowserWindow | null = null
 let captureRestore: 'hidden' | 'compact' | 'expanded' | null = null
 let expanded = false,
   snapping = false,
@@ -173,6 +174,7 @@ function hideBar() {
   stop()
   menu()
   bar.hide()
+  focusBeforeCapture = null
   captureRestore = null
   notice(bar, 'closeCapture')
   sizeBar(false)
@@ -183,7 +185,12 @@ function toggleBar() {
   else showBar()
 }
 function capture() {
-  if (!captureRestore) captureRestore = bar.isVisible() ? (expanded ? 'expanded' : 'compact') : 'hidden'
+  if (!captureRestore) {
+    captureRestore = bar.isVisible() ? (expanded ? 'expanded' : 'compact') : 'hidden'
+    // Only remember a window owned by this instance. The OS handles
+    // switching back to another application without reading its identity.
+    focusBeforeCapture = BrowserWindow.getFocusedWindow()
+  }
   sizeBar(true)
   bar.show()
   bar.focus()
@@ -193,6 +200,8 @@ function capture() {
 let returningFocus = false
 function restore() {
   const prev = captureRestore
+  const target = bar.isFocused() ? focusBeforeCapture : null
+  focusBeforeCapture = null
   captureRestore = null
   notice(bar, 'closeCapture')
   if (prev === 'hidden') hideBar()
@@ -215,6 +224,8 @@ function restore() {
       }
     }
   }
+  if (target && target !== bar && !target.isDestroyed() && target.isVisible() && !target.isMinimized())
+    target.focus()
 }
 function runTimer(action: 'pause' | 'resume' | 'start' | 'finish') {
   try {

@@ -26,6 +26,10 @@ try {
       { timeout: 12000 }
     )
     .toEqual(['bar', 'main'])
+  console.log(
+    'Loaded windows',
+    desktop.windows().map((win) => win.url().split('#').pop())
+  )
   const w = desktop.windows().find((win) => win.url().endsWith('#main'))
   w.setDefaultTimeout(10000)
   const button = (win, name) => win.getByRole('button', { name, exact: true })

@@ -305,7 +305,7 @@ test('capture returns focus to a synthetic editor for all bar sizes', async () =
       await expect.poll(hasFocus).toBe(false)
       await b.getByLabel('Thought').fill('An idea')
       await b.getByLabel('Thought').press('Enter')
-      await expect.poll(hasFocus).toBe(true)
+      await expect.poll(hasFocus, { message: 'Return focus from ' + mode + ' capture' }).toBe(true)
       expect((await read(p)).bar).toBe(mode !== 'hidden')
       if (mode !== 'hidden')
         await expect(button(b, mode === 'expanded' ? 'Collapse' : 'Expand')).toBeVisible()
