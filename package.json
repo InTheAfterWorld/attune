@@ -1,0 +1,81 @@
+{
+  "name": "attune-focus",
+  "productName": "Attune",
+  "version": "0.1.0",
+  "description": "A local desktop timer, planner and focus bar.",
+  "author": "Attune",
+  "private": true,
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "test": "vitest run tests/unit",
+    "e2e": "npm run build && playwright test",
+    "package:win": "npm run build && electron-builder --win zip --x64 --publish never",
+    "package:linux": "npm run build && electron-builder --linux dir --x64 --publish never",
+    "format": "prettier --write src tests"
+  },
+  "dependencies": {
+    "drizzle-orm": "1.0.0-rc.6",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "^5.2.0",
+    "@fontsource-variable/geist-mono": "^5.2.0",
+    "@playwright/test": "^1.57.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.1",
+    "@types/react-dom": "^19.2.1",
+    "@vitejs/plugin-react": "^6.0.0",
+    "date-fns": "^4.1.0",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "eslint": "^10.0.0",
+    "lucide-react": "^1.0.0",
+    "motion": "^15.0.0",
+    "prettier": "^3.10.3",
+    "radix-ui": "^1.4.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.0.0",
+    "vitest": "^5.0.0",
+    "zustand": "^5.0.0"
+  },
+  "build": {
+    "appId": "app.attune.desktop",
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": ".",
+        "filter": [
+          "icon.png",
+          "foreground.ps1"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": "zip",
+      "icon": "resources/icon.ico",
+      "signExecutable": false
+    },
+    "linux": {
+      "icon": "resources/icon.png",
+      "category": "Utility"
+    }
+  }
+}

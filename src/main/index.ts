@@ -1,0 +1,273 @@
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, session, Tray } from 'electron'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { writeFile } from 'node:fs/promises'
+import { commandSchema, defaults, type Command, type Notice, type Snapshot, type WindowAction } from '../shared/model'
+import { pause, settle } from '../domain/clock'
+import { ContextEngine } from '../domain/context'
+import { Store, update } from './store'
+import { observeWindow } from './foreground'
+
+const testing=!app.isPackaged && !!process.env.ATTUNE_TEST_DIR
+if(testing)app.setPath('userData',process.env.ATTUNE_TEST_DIR!)
+const resources=app.isPackaged?process.resourcesPath:join(app.getAppPath(),'resources')
+const icon=join(resources,'icon.png')
+const base=(!app.isPackaged&&process.env.ELECTRON_RENDERER_URL)||pathToFileURL(join(__dirname,'../renderer/index.html')).href
+const url=(bar:boolean)=>new URL(bar?'#bar':'#main',base).href
+const engine=new ContextEngine()
+let store:Store,main:BrowserWindow,bar:BrowserWindow,tray:Tray|undefined
+let data=defaults(),serial=0,playing=false,quitting=false
+let errors:string[]=[]
+let stopReader:(()=>void)|undefined
+let epoch=Date.now()-performance.now()
+const now=()=>Math.round(epoch+performance.now())
+const available=process.platform==='win32'&&!testing
+let captureRestore:'hidden'|'compact'|'expanded'|null=null
+let expanded=false, snapping=false
+
+function snapshot():Snapshot{
+  return {...data,serial,sampled:now(),playing,bar:bar.isVisible(),available,detection:engine.view,errors}
+}
+function publish(){
+  serial++
+  for(const w of [main,bar])if(!w.isDestroyed())w.webContents.send('changed',snapshot())
+}
+function problem(message:string){
+  errors=[...new Set([...errors,message])]
+  publish()
+}
+function notice(w:BrowserWindow,n:Notice){w.webContents.send('notice',n)}
+function showMain(){
+  if(main.isMinimized())main.restore()
+  main.show()
+}
+function stop(){
+  stopReader?.();stopReader=undefined;engine.clear()
+}
+function allowed(){return data.clock.phase==='running'&&!data.clock.rest&&data.clock.work!=='Offline'}
+function startReader(titles:boolean){
+  if(!available||!allowed())throw Error('Detection unavailable.')
+  stop()
+  showBar()
+  engine.start(titles)
+  stopReader=observeWindow(resources,titles,data.prefs.exclusions,s=>{
+    deadline()
+    if(!allowed()||!bar.isVisible()){stop();publish();return}
+    const prev=engine.view.level
+    engine.observe(s,now(),data.clock,data.prefs,data.tasks.find(t=>t.id===data.clock.taskId))
+    if(engine.view.level==='reminder'&&prev!=='reminder')sizeBar(true)
+    publish()
+  },()=>{stop();problem('Window detection unavailable. Monitoring stopped.')})
+}
+function snap(){
+  if(snapping)return
+  const b=bar.getBounds(),area=screen.getDisplayMatching(b).workArea
+  const fit=(x:number,start:number,size:number,len:number)=>{
+    if(x<start+20)return start+8
+    if(x+len>start+size-20)return start+size-len-8
+    return x
+  }
+  const x=fit(b.x,area.x,area.width,b.width),y=fit(b.y,area.y,area.height,b.height)
+  if(x!==b.x||y!==b.y){snapping=true;bar.setPosition(x,y);snapping=false}
+}
+function sizeBar(open:boolean){
+  expanded=open
+  const height=open?300:68
+  if(process.platform==='linux'){
+    // Clear the previous X11 size constraint before locking the new height.
+    bar.setMinimumSize(384,68)
+    bar.setMaximumSize(384,300)
+    bar.setSize(384,height)
+    bar.setMinimumSize(384,height)
+    bar.setMaximumSize(384,height)
+  }else bar.setSize(384,height)
+  snap()
+}
+function showBar(){
+  if(!bar.isVisible())bar.showInactive()
+  snap()
+  publish()
+}
+function hideBar(){
+  stop();menu();bar.hide();captureRestore=null;notice(bar,'closeCapture');sizeBar(false);publish()
+}
+function toggleBar(){if(bar.isVisible())hideBar();else showBar()}
+function capture(){
+  if(!captureRestore)captureRestore=bar.isVisible()?(expanded?'expanded':'compact'):'hidden'
+  sizeBar(true);bar.show();bar.focus();notice(bar,'capture');publish()
+}
+function restore(){
+  const prev=captureRestore;captureRestore=null
+  notice(bar,'closeCapture')
+  if(prev==='hidden')hideBar()
+  else {sizeBar(prev==='expanded');bar.blur()}
+}
+function runTimer(action:'pause'|'resume'|'start'|'finish'){
+  try{apply({type:'timer',id:data.clock.id,action})}catch{problem('Could not change timer.')}
+}
+function menu(){
+  if(!tray)return
+  const phase=data.clock.phase
+  const action=phase==='running'?'pause':phase==='paused'?'resume':'start'
+  tray.setToolTip('Attune · '+(engine.view.on?'Detection on':phase))
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {label:'Open Attune',click:showMain},{label:'Toggle Attune Bar',click:toggleBar},
+    {label:'Capture a thought',click:capture},{type:'separator'},
+    {label:action.slice(0,1).toUpperCase()+action.slice(1),click:()=>runTimer(action)},
+    {label:'End session',enabled:phase==='running'||phase==='paused',click:()=>runTimer('finish')},
+    {label:'Stop detection',enabled:engine.view.on,click:()=>{stop();publish();menu()}},
+    {type:'separator'},{label:'Quit Attune',click:()=>app.quit()}
+  ]))
+}
+function shortcuts(){
+  globalShortcut.unregisterAll()
+  errors=errors.filter(e=>!e.startsWith('Shortcut'))
+  if(testing)return
+  for(const [shortcut,fn] of [[data.prefs.captureKey,capture],[data.prefs.barKey,toggleBar]] as const)
+    if(shortcut!=='Off'&&!globalShortcut.register(shortcut,fn))errors.push('Shortcut unavailable: '+shortcut)
+}
+function afterTimer(){
+  if(!allowed())stop()
+  if(data.prefs.linkAudio)playing=data.clock.phase==='running'&&!data.clock.rest
+  if(data.clock.phase==='finished'&&bar.isVisible())sizeBar(true)
+  menu();publish()
+}
+function checkpoint(){
+  try{store.save(data,data,now())}catch{problem('Unable to save. Check disk space.')}
+}
+function deadline(){
+  const c=data.clock
+  if(!c.target||c.phase!=='running'||now()-c.since+c.elapsed<c.target)return
+  const wasBreak=data.clock.rest
+  const prev=data
+  const next={...data,clock:structuredClone(data.clock),sessions:[...data.sessions]}
+  if(!settle(next,now()))return
+  data=next
+  try{store.save(data,prev,now())}catch{problem('Session could not be saved.')}
+  afterTimer()
+  if(data.prefs.sound)notice(main,'chime')
+  if(data.prefs.notify&&!testing&&Notification.isSupported()){
+    const n=new Notification({title:'Attune',body:wasBreak?'Break complete':'Session complete',silent:true,icon})
+    n.on('click',showMain);n.show()
+  }
+}
+function apply(a:Command){
+  if(a.type==='monitor'&&a.action==='stop'){stop();menu();publish();return}
+  deadline()
+  if(a.type==='monitor'){
+    if(a.action==='allow'||a.action==='titles')startReader(a.action==='titles')
+    else if(allowed()&&a.action!=='stop'){
+      engine.respond(a.action,now(),data.clock)
+      if(a.action==='lost'&&bar.isVisible())sizeBar(true)
+    }
+    menu();publish();return
+  }
+  const prev=data
+  const next=update(prev,a,now())
+  if((a.type==='timer'&&['pause','finish','discard','restart'].includes(a.action))||
+     (a.type==='prefs'&&(a.patch.exclusions!==undefined||a.patch.rules!==undefined)))stop()
+  try{store.save(next,prev,now())}catch{publish();throw Error('Could not save changes. Check disk space.')}
+  data=next
+  if(a.type==='audio'&&a.playing!==undefined)playing=a.playing
+  if(a.type==='prefs'&&(prev.prefs.barKey!==data.prefs.barKey||prev.prefs.captureKey!==data.prefs.captureKey))shortcuts()
+  if(a.type==='timer')afterTimer()
+  else publish()
+}
+async function windowAction(w:BrowserWindow,action:WindowAction){
+  switch(action){
+    case 'close':w.close();break
+    case 'min':main.minimize();break
+    case 'max':if(main.isMaximized())main.unmaximize();else main.maximize();break
+    case 'fullscreen':main.setFullScreen(!main.isFullScreen());break
+    case 'capture':capture();break
+    case 'doneCapture':restore();break
+    case 'main':showMain();notice(main,'focus');break
+    case 'bar':toggleBar();break
+    case 'expand':case 'collapse':sizeBar(action==='expand');break
+    case 'quit':app.quit();break
+    case 'export':{
+      if(w!==main)return
+      const {filePath}=await dialog.showSaveDialog(main,{defaultPath:'Attune.json',filters:[{name:'JSON',extensions:['json']}]})
+      if(filePath)await writeFile(filePath,JSON.stringify({version:1,...data},null,2))
+      break
+    }
+    case 'erase':
+      if(w!==main)return
+      if((await dialog.showMessageBox(w,{type:'warning',buttons:['Cancel','Delete all data'],defaultId:0,cancelId:0,
+        message:'Permanently delete all Attune data?',detail:'This also ends the current session.'})).response!==1)return
+      stop();playing=false;store.erase();data=defaults();hideBar();shortcuts();menu();main.reload();bar.reload()
+  }
+}
+function create(isBar:boolean){
+  const win=new BrowserWindow({
+    title:isBar?'Attune Bar':'Attune',icon,frame:false,show:false,
+    ...(isBar?{width:384,height:68,alwaysOnTop:true,resizable:process.platform==='linux',minWidth:384,maxWidth:384,minHeight:68,maxHeight:process.platform==='linux'?68:300,skipTaskbar:true,transparent:true,hasShadow:false}:
+       {width:1180,height:790,minWidth:790,minHeight:600,backgroundColor:'#151818'}),
+    webPreferences:{preload:join(__dirname,'../preload/index.js'),sandbox:true,contextIsolation:true,nodeIntegration:false,
+      backgroundThrottling:true,webSecurity:true}
+  })
+  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  win.webContents.on('will-navigate',e=>e.preventDefault())
+  win.on('close',e=>{
+    if(quitting)return
+    e.preventDefault()
+    if(isBar)hideBar()
+    else if(data.prefs.closeToTray&&tray){main.hide();if(data.clock.phase==='running')showBar()}
+    else app.quit()
+  })
+  win.webContents.on('render-process-gone',()=>{stop();menu();if(!quitting)win.reload()})
+  win.on('enter-full-screen',()=>notice(win,'immersive'))
+  win.on('leave-full-screen',()=>notice(win,'focus'))
+  return win
+}
+function trusted(e:Electron.IpcMainInvokeEvent){
+  const w=BrowserWindow.fromWebContents(e.sender)
+  if((w!==main&&w!==bar)||e.senderFrame!==e.sender.mainFrame||e.senderFrame.url!==url(w===bar))throw Error('Untrusted frame.')
+  return w
+}
+function suspended(){
+  deadline();stop();pause(data.clock,now());checkpoint();afterTimer()
+}
+async function boot(){
+  Menu.setApplicationMenu(null)
+  session.defaultSession.setPermissionRequestHandler((_wc,_p,cb)=>cb(false))
+  session.defaultSession.setPermissionCheckHandler(()=>false)
+  store=new Store(join(app.getPath('userData'),'attune.sqlite'))
+  data=store.load()
+  main=create(false);bar=create(true)
+  bar.on('moved',snap)
+  bar.on('minimize',()=>{stop();menu();publish()})
+  bar.webContents.on('did-start-loading',()=>{if(engine.view.on){stop();menu();publish()}})
+  bar.on('hide',()=>{if(engine.view.on){stop();menu();publish()}})
+  screen.on('display-removed',snap)
+  const area=screen.getPrimaryDisplay().workArea
+  bar.setPosition(area.x+Math.round((area.width-384)/2),area.y+20)
+  ipcMain.handle('snapshot',e=>{trusted(e);return snapshot()})
+  ipcMain.handle('command',(e,value:unknown)=>{
+    const w=trusted(e)
+    const parsed=commandSchema.safeParse(value)
+    if(!parsed.success)throw Error('Check your input.')
+    const a=parsed.data
+    if(w===bar&&(a.type==='prefs'||a.type==='monitor'&&['allow','titles'].includes(a.action)))throw Error('Use the main window.')
+    if(a.type==='window')return windowAction(w,a.action)
+    apply(a)
+  })
+  if(!testing){
+    try{tray=new Tray(nativeImage.createFromPath(icon).resize({width:20}));tray.on('click',showMain)}
+    catch{errors.push('Tray unavailable. Closing Attune will quit.')}
+  }
+  shortcuts();menu()
+  await main.loadURL(url(false));main.show()
+  await bar.loadURL(url(true))
+  powerMonitor.on('suspend',suspended).on('lock-screen',suspended)
+  powerMonitor.on('resume',()=>{epoch=Date.now()-performance.now()})
+  setInterval(()=>{if(data.clock.phase==='running')deadline()},300)
+  setInterval(()=>{if(data.clock.phase==='running')checkpoint()},12000)
+}
+if(!app.requestSingleInstanceLock())app.quit()
+else{
+  app.on('second-instance',()=>main&&showMain())
+  app.on('before-quit',()=>{quitting=true;stop();globalShortcut.unregisterAll();if(store)checkpoint()})
+  app.on('will-quit',()=>store?.close())
+  app.whenReady().then(boot).catch(e=>{console.error(e);dialog.showErrorBox('Attune','Could not open Attune. Check local storage.');app.quit()})
+}
