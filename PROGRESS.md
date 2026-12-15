@@ -7,8 +7,8 @@ Version 0.1.0 includes a main window, independent floating bar, four timer modes
 - TypeScript strict mode, ESLint and production builds pass locally.
 - 23 unit cases cover timer boundaries, active spans, corrections, passive entertainment, consent, SQLite recovery, task deletion and malformed commands.
 - Seven Electron workflows pass on a Linux virtual display. They cover task planning, calendar drag and drop, bar controls, shutdown and resume, audio settings, rule editing, inline actions, simulated lock, edge snapping, focus return to a synthetic editor and visual layouts.
-- The [Windows job](https://github.com/InTheAfterWorld/attune/actions/workflows/desktop.yml) installs from the lockfile, checks helper syntax without observing the desktop, runs the tests, builds the ZIP and launches its extracted executable.
-- A separate packaged Linux check used a real one-minute interval. Another isolated desktop check exercised native shortcut registration, drag, capture, focus restoration and closing to the tray. Linux container checks used an isolated virtual display with the Chromium sandbox disabled for that test environment only.
+- The [Windows build for 83298f4](https://github.com/InTheAfterWorld/attune/actions/runs/49453220924) passed all 23 unit cases and seven Electron workflows. It parsed the foreground helper without executing it, built a Windows x64 ZIP, extracted it and tested the packaged application. Both shortcut registrations succeeded. The inner archive `Attune-0.1.0-win.zip` has SHA-256 `c405c54bb8f1a2b7e99e691438b9a2c648e1b959e506b43faee146743bd6d38f`.
+- A separate packaged Linux check used a real one-minute interval. Another isolated desktop check exercised native shortcut registration, drag, capture, focus restoration and closing to the tray. A separate synthetic editor process regained focus after capture in the hidden, compact and expanded bar states. Linux container checks used an isolated virtual display with the Chromium sandbox disabled for that test environment only.
 
 ## Visual review
 
