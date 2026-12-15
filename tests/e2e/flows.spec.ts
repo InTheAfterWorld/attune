@@ -239,14 +239,22 @@ test('lock simulation and bar placement keep a session under user control', asyn
   const { app, p, b } = await launch(dir)
   try {
     await click(p, 'Show Attune Bar')
-    const info = await app.evaluate(({ BrowserWindow, screen }) => {
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL().endsWith('#bar'))!
+            .isAlwaysOnTop()
+        )
+      )
+      .toBe(true)
+    const edge = await app.evaluate(({ BrowserWindow, screen }) => {
       const bar = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('#bar'))!
       const area = screen.getPrimaryDisplay().workArea
       bar.setPosition(area.x + 2, area.y + 2)
       bar.emit('moved')
-      return { onTop: bar.isAlwaysOnTop(), area, bounds: bar.getBounds() }
+      return area.x + 8
     })
-    expect(info.onTop).toBe(true)
     await expect
       .poll(async () =>
         app.evaluate(
@@ -256,7 +264,7 @@ test('lock simulation and bar placement keep a session under user control', asyn
               .getBounds().x
         )
       )
-      .toBeCloseTo(info.area.x + 8, -1)
+      .toBe(edge)
     await click(b, 'Start')
     await expect(button(p, 'Pause')).toBeVisible()
     await app.evaluate(({ powerMonitor }) => powerMonitor.emit('lock-screen'))

@@ -14,7 +14,8 @@ import {
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useUI, useData, useTime, win, primary, send, timer, monitor } from './state'
-import { Review, TaskPicker, Duration, ModePicker, SoundPicker, Recovery, WorkPicker } from './Focus'
+import { Review, Recovery } from './Checkpoints'
+import { TaskPicker, Duration, ModePicker, SoundPicker, WorkPicker } from './FocusPickers'
 import { Icon } from './ui'
 
 function Capture() {
@@ -120,9 +121,7 @@ export function Bar() {
                   ? v.titles
                     ? 'App + title'
                     : 'App only'
-                  : c.rest
-                    ? c.mode
-                    : label}
+                  : label}
           </small>
         </button>
         {v.on ? (
