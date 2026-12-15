@@ -1,117 +1,161 @@
 import { DatabaseSync } from 'node:sqlite'
 import { drizzle } from 'drizzle-orm/node-sqlite'
-import { sqliteTable,text } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { eq, sql } from 'drizzle-orm'
 import { defaults, type Data, type Command, duration } from '../shared/model'
 import { pause, ready, control } from '../domain/clock'
 
-const records=sqliteTable('records',{key:text().primaryKey(),body:text({mode:'json'}).notNull()})
-function connect(path:string){
-  const client=new DatabaseSync(path)
-  client.exec('PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, body TEXT NOT NULL)')
-  return drizzle({client})
+const records = sqliteTable('records', { key: text().primaryKey(), body: text({ mode: 'json' }).notNull() })
+function connect(path: string) {
+  const client = new DatabaseSync(path)
+  client.exec(
+    'PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, body TEXT NOT NULL)'
+  )
+  return drizzle({ client })
 }
-const collections=['sessions','tasks','thoughts','blocks'] as const
+const collections = ['sessions', 'tasks', 'thoughts', 'blocks'] as const
 export class Store {
-  db:ReturnType<typeof connect>
-  constructor(path:string){this.db=connect(path)}
-  load(){
-    const d=defaults()
-    const rows=this.db.select().from(records).orderBy(sql`rowid`).all()
-    for(const row of rows){
-      const key=row.key.split('/')[0]
-      if(key==='state')Object.assign(d,row.body)
-      else for(const list of collections)if(list===key)(d[list] as unknown[]).push(row.body)
+  db: ReturnType<typeof connect>
+  constructor(path: string) {
+    this.db = connect(path)
+  }
+  load() {
+    const d = defaults()
+    const rows = this.db
+      .select()
+      .from(records)
+      .orderBy(sql`rowid`)
+      .all()
+    for (const row of rows) {
+      const key = row.key.split('/')[0]
+      if (key === 'state') Object.assign(d, row.body)
+      else for (const list of collections) if (list === key) (d[list] as unknown[]).push(row.body)
     }
-    d.sessions.sort((a,b)=>b.start-a.start)
-    d.thoughts.sort((a,b)=>b.at-a.at)
-    if(d.clock.phase==='paused')d.clock.recovered=true
+    d.sessions.sort((a, b) => b.start - a.start)
+    d.thoughts.sort((a, b) => b.at - a.at)
+    if (d.clock.phase === 'paused') d.clock.recovered = true
     return d
   }
-  save(d:Data,prev?:Data,now=Date.now()){
-    const {clock,prefs,mix,presets}=d
-    const saved=structuredClone(clock)
-    pause(saved,now)
-    this.db.transaction(tx=>{
-      function put(key:string,body:unknown){
-        tx.insert(records).values({key,body}).onConflictDoUpdate({target:records.key,set:{body}}).run()
+  save(d: Data, prev?: Data, now = Date.now()) {
+    const { clock, prefs, mix, presets } = d
+    const saved = structuredClone(clock)
+    pause(saved, now)
+    this.db.transaction((tx) => {
+      function put(key: string, body: unknown) {
+        tx.insert(records)
+          .values({ key, body })
+          .onConflictDoUpdate({ target: records.key, set: { body } })
+          .run()
       }
-      put('state',{clock:saved,prefs,mix,presets})
-      for(const name of collections){
-        if(d[name]===prev?.[name])continue
-        const old=new Map(prev?.[name].map(item=>[item.id,item] as const))
-        const ids=new Set(d[name].map(item=>item.id))
-        if(name==='tasks'&&prev?.tasks.some((t,i)=>d.tasks[i]?.id!==t.id)){
-          for(const key of old.keys())tx.delete(records).where(eq(records.key,'tasks/'+key)).run()
+      put('state', { clock: saved, prefs, mix, presets })
+      for (const name of collections) {
+        if (d[name] === prev?.[name]) continue
+        const old = new Map(prev?.[name].map((item) => [item.id, item] as const))
+        const ids = new Set(d[name].map((item) => item.id))
+        if (name === 'tasks' && prev?.tasks.some((t, i) => d.tasks[i]?.id !== t.id)) {
+          for (const key of old.keys())
+            tx.delete(records)
+              .where(eq(records.key, 'tasks/' + key))
+              .run()
           old.clear()
         }
-        for(const item of d[name])if(old.get(item.id)!==item)put(name+'/'+item.id,item)
-        for(const id of old.keys())if(!ids.has(id))tx.delete(records).where(eq(records.key,name+'/'+id)).run()
+        for (const item of d[name]) if (old.get(item.id) !== item) put(name + '/' + item.id, item)
+        for (const id of old.keys())
+          if (!ids.has(id))
+            tx.delete(records)
+              .where(eq(records.key, name + '/' + id))
+              .run()
       }
     })
   }
-  erase(){this.db.delete(records).run();this.db.$client.exec('VACUUM')}
-  close(){this.db.$client.close()}
+  erase() {
+    this.db.delete(records).run()
+    this.db.$client.exec('VACUUM')
+  }
+  close() {
+    this.db.$client.close()
+  }
 }
 
-function replace<T extends {id:string}>(items:T[],item:T){
-  return items.some(t=>t.id===item.id)?items.map(t=>t.id===item.id?item:t):[...items,item]
+function replace<T extends { id: string }>(items: T[], item: T) {
+  return items.some((t) => t.id === item.id)
+    ? items.map((t) => (t.id === item.id ? item : t))
+    : [...items, item]
 }
-export function update(before:Data,a:Command,now:number):Data{
-  const d={...before,clock:structuredClone(before.clock)}
-  switch(a.type){
-    case 'prefs':{
-      const original=duration(d.clock.mode,d.prefs)
-      d.prefs={...d.prefs,...a.patch}
-      if(d.clock.cycle>=d.prefs.cycles)d.clock.cycle=0
-      if(d.clock.phase==='ready'&&duration(d.clock.mode,d.prefs)!==original){
-        d.clock.minutes=duration(d.clock.mode,d.prefs);ready(d)
+export function update(before: Data, a: Command, now: number): Data {
+  const d = { ...before, clock: structuredClone(before.clock) }
+  switch (a.type) {
+    case 'prefs': {
+      const original = duration(d.clock.mode, d.prefs)
+      d.prefs = { ...d.prefs, ...a.patch }
+      if (d.clock.cycle >= d.prefs.cycles) d.clock.cycle = 0
+      if (d.clock.phase === 'ready' && duration(d.clock.mode, d.prefs) !== original) {
+        d.clock.minutes = duration(d.clock.mode, d.prefs)
+        ready(d)
       }
       break
     }
     case 'task':
-      d.tasks=replace(d.tasks,a.task)
-      if(d.clock.taskId===a.task.id){
-        if(d.clock.phase==='ready')ready(d)
-        else d.clock.title=a.task.title
+      d.tasks = replace(d.tasks, a.task)
+      if (d.clock.taskId === a.task.id) {
+        if (d.clock.phase === 'ready') ready(d)
+        else d.clock.title = a.task.title
       }
       break
-    case 'block':d.blocks=replace(d.blocks,a.block);break
-    case 'move':{
-      const t=d.tasks.find(t=>t.id===a.id)
-      if(t&&a.id!==a.before){
-        d.tasks=d.tasks.filter(t=>t.id!==a.id)
-        d.tasks.splice(d.tasks.findIndex(t=>t.id===a.before),0,t)
+    case 'block':
+      d.blocks = replace(d.blocks, a.block)
+      break
+    case 'move': {
+      const t = d.tasks.find((t) => t.id === a.id)
+      if (t && a.id !== a.before) {
+        d.tasks = d.tasks.filter((t) => t.id !== a.id)
+        d.tasks.splice(
+          d.tasks.findIndex((t) => t.id === a.before),
+          0,
+          t
+        )
       }
       break
     }
     case 'delete':
-      if(a.kind==='task'){
-        if(d.clock.taskId===a.id&&['paused','running'].includes(d.clock.phase))throw Error('Finish the active task first.')
-        d.tasks=d.tasks.filter(t=>t.id!==a.id)
-        d.blocks=d.blocks.filter(b=>b.taskId!==a.id)
-        d.sessions=d.sessions.map(s=>s.taskId===a.id?{...s,taskId:null,title:'',next:''}:s)
-        if(d.clock.taskId===a.id)ready(d)
+      if (a.kind === 'task') {
+        if (d.clock.taskId === a.id && ['paused', 'running'].includes(d.clock.phase))
+          throw Error('Finish the active task first.')
+        d.tasks = d.tasks.filter((t) => t.id !== a.id)
+        d.blocks = d.blocks.filter((b) => b.taskId !== a.id)
+        d.sessions = d.sessions.map((s) =>
+          s.taskId === a.id ? { ...s, taskId: null, title: '', next: '' } : s
+        )
+        if (d.clock.taskId === a.id) ready(d)
       }
-      if(a.kind==='block')d.blocks=d.blocks.filter(b=>b.id!==a.id)
-      if(a.kind==='thought')d.thoughts=d.thoughts.filter(t=>t.id!==a.id)
-      if(a.kind==='preset')d.presets=d.presets.filter(t=>t.name!==a.id)
+      if (a.kind === 'block') d.blocks = d.blocks.filter((b) => b.id !== a.id)
+      if (a.kind === 'thought') d.thoughts = d.thoughts.filter((t) => t.id !== a.id)
+      if (a.kind === 'preset') d.presets = d.presets.filter((t) => t.name !== a.id)
       break
-    case 'capture':d.thoughts=[{id:crypto.randomUUID(),text:a.text,at:now},...d.thoughts];break
+    case 'capture':
+      d.thoughts = [{ id: crypto.randomUUID(), text: a.text, at: now }, ...d.thoughts]
+      break
     case 'audio':
-      if(a.mix)d.mix=a.mix
-      if(a.save)d.presets=[...d.presets.filter(t=>t.name!==a.save),{name:a.save,mix:d.mix}]
+      if (a.mix) d.mix = a.mix
+      if (a.save) d.presets = [...d.presets.filter((t) => t.name !== a.save), { name: a.save, mix: d.mix }]
       break
-    case 'timer':case 'select':
-      d.sessions=[...d.sessions]
-      control(d,a,now);break
-    case 'review':{
-      const session=d.sessions.find(s=>s.id===a.id)
-      if(!session)throw Error('Session unavailable.')
-      d.sessions=replace(d.sessions,{...session,outcome:a.outcome,next:a.next})
-      const task=d.tasks.find(t=>t.id===session.taskId)
-      if(task)d.tasks=replace(d.tasks,{...task,next:a.next,completed:a.outcome==='Completed'?now:task.completed})
-      if(d.clock.phase==='finished'&&d.clock.id===a.id)ready(d)
+    case 'timer':
+    case 'select':
+      d.sessions = [...d.sessions]
+      control(d, a, now)
+      break
+    case 'review': {
+      const session = d.sessions.find((s) => s.id === a.id)
+      if (!session) throw Error('Session unavailable.')
+      d.sessions = replace(d.sessions, { ...session, outcome: a.outcome, next: a.next })
+      const task = d.tasks.find((t) => t.id === session.taskId)
+      if (task)
+        d.tasks = replace(d.tasks, {
+          ...task,
+          next: a.next,
+          completed: a.outcome === 'Completed' ? now : task.completed
+        })
+      if (d.clock.phase === 'finished' && d.clock.id === a.id) ready(d)
     }
   }
   return d

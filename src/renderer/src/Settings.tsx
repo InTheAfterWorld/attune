@@ -1,92 +1,264 @@
-import { useState,type ReactNode } from 'react'
-import {X, LockKeyhole,Download, Plus, ArrowUpRight} from 'lucide-react'
-import {prefs,useData,uid,win,monitor,navigate} from './state'
-import { Seg,NumberField,Switch,Icon } from './ui'
-import {Slider} from './Soundscape'
+import { useState, type ReactNode } from 'react'
+import { X, LockKeyhole, Download, Plus, ArrowUpRight } from 'lucide-react'
+import { prefs, useData, uid, win, monitor, navigate } from './state'
+import { Seg, NumberField, Switch, Icon } from './ui'
+import { Slider } from './Soundscape'
 import type { Prefs, Rule } from '../../shared/model'
 
-const names=['General','Appearance','Timer','Notifications','Focus Detection','Privacy','Shortcuts','Audio','Data'] as const
-export function Row({label,children}:{label:string;children:ReactNode}){
-  return <div className="setting row between"><span>{label}</span>{children}</div>
+const names = [
+  'General',
+  'Appearance',
+  'Timer',
+  'Notifications',
+  'Focus Detection',
+  'Privacy',
+  'Shortcuts',
+  'Audio',
+  'Data'
+] as const
+export function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="setting row between">
+      <span>{label}</span>
+      {children}
+    </div>
+  )
 }
-function Rules(){
-  const {prefs:p,available,detection:d}=useData()
-  const [field,change]=useState<Rule['field']>('App')
-  const [kind,setKind]=useState<Rule['kind']>('Unrelated')
-  return <>
-    {d.on?<Row label="Detection on"><button className="soft" onClick={()=>monitor('stop')}>Stop detection</button></Row>:<Row label={available?'Detection off':'Detection requires Windows 11'}>{available&&<button className="plain" onClick={()=>navigate('Focus')}>Focus <ArrowUpRight/></button>}</Row>}
-    <p>Enable detection in Focus during a session. Changing rules or exclusions stops active detection.</p>
-    <h3>Local rules</h3>
-    <p>Matches part of an app name or title. Title rules take priority. Entertainment can prompt during playback without recent input.</p>
-    <form className="rule-form row" onSubmit={async e=>{
-      e.preventDefault()
-      const form=e.currentTarget,match=String(new FormData(form).get('match')).trim()
-      if(match&&await prefs({rules:[...p.rules,{field,kind,match,id:uid()}]}))form.reset()
-    }}>
-      <select aria-label="Rule field" value={field} onChange={e=>change(e.target.value as Rule['field'])}><option>App</option><option>Title</option></select>
-      <input aria-label="Contains" placeholder="Contains" maxLength={200} name="match" required/>
-      <select aria-label="Relevance" value={kind} onChange={e=>setKind(e.target.value as Rule['kind'])}>{['Relevant','Unrelated','Learning','Entertainment'].map(t=><option key={t}>{t}</option>)}</select>
-      <button className="primary" aria-label="Add rule"><Plus/></button>
-    </form>
-    {p.rules.map(r=><div className="setting row" key={r.id}><small>{r.field}</small><span className="grow ellipsis">{r.match}</span><span>{r.kind}</span>
-      <Icon label="Remove rule" onClick={()=>prefs({rules:p.rules.filter(t=>r.id!==t.id)})}><X/></Icon>
-    </div>)}
-  </>
+function Rules() {
+  const { prefs: p, available, detection: d } = useData()
+  const [field, change] = useState<Rule['field']>('App')
+  const [kind, setKind] = useState<Rule['kind']>('Unrelated')
+  return (
+    <>
+      {d.on ? (
+        <Row label="Detection on">
+          <button className="soft" onClick={() => monitor('stop')}>
+            Stop detection
+          </button>
+        </Row>
+      ) : (
+        <Row label={available ? 'Detection off' : 'Detection requires Windows 11'}>
+          {available && (
+            <button className="plain" onClick={() => navigate('Focus')}>
+              Focus <ArrowUpRight />
+            </button>
+          )}
+        </Row>
+      )}
+      <p>Enable detection in Focus during a session. Changing rules or exclusions stops active detection.</p>
+      <h3>Local rules</h3>
+      <p>
+        Matches part of an app name or title. Title rules take priority. Entertainment can prompt during
+        playback without recent input.
+      </p>
+      <form
+        className="rule-form row"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const form = e.currentTarget,
+            match = String(new FormData(form).get('match')).trim()
+          if (match && (await prefs({ rules: [...p.rules, { field, kind, match, id: uid() }] }))) form.reset()
+        }}
+      >
+        <select
+          aria-label="Rule field"
+          value={field}
+          onChange={(e) => change(e.target.value as Rule['field'])}
+        >
+          <option>App</option>
+          <option>Title</option>
+        </select>
+        <input aria-label="Contains" placeholder="Contains" maxLength={200} name="match" required />
+        <select aria-label="Relevance" value={kind} onChange={(e) => setKind(e.target.value as Rule['kind'])}>
+          {['Relevant', 'Unrelated', 'Learning', 'Entertainment'].map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+        <button className="primary" aria-label="Add rule">
+          <Plus />
+        </button>
+      </form>
+      {p.rules.map((r) => (
+        <div className="setting row" key={r.id}>
+          <small>{r.field}</small>
+          <span className="grow ellipsis">{r.match}</span>
+          <span>{r.kind}</span>
+          <Icon label="Remove rule" onClick={() => prefs({ rules: p.rules.filter((t) => r.id !== t.id) })}>
+            <X />
+          </Icon>
+        </div>
+      ))}
+    </>
+  )
 }
-export function Settings(){
-  const [tab,choose]=useState<typeof names[number]>('General')
-  const {prefs:p,detection:d}=useData()
-  function toggle(key:keyof Prefs,label:string){
-    return <Row label={label}><Switch label={label} on={!!p[key]} change={v=>prefs({[key]:v})}/></Row>
+export function Settings() {
+  const [tab, choose] = useState<(typeof names)[number]>('General')
+  const { prefs: p, detection: d } = useData()
+  function toggle(key: keyof Prefs, label: string) {
+    return (
+      <Row label={label}>
+        <Switch label={label} on={!!p[key]} change={(v) => prefs({ [key]: v })} />
+      </Row>
+    )
   }
-  function number(key:'work'|'countdown'|'deep'|'rest'|'longRest'|'cycles',label:string){
-    return <Row label={label}><div className="row"><NumberField label={label} value={p[key]} max={key==='cycles'?12:600} save={v=>prefs({[key]:v})}/><small>{key==='cycles'?'sessions':'min'}</small></div></Row>
+  function number(key: 'work' | 'countdown' | 'deep' | 'rest' | 'longRest' | 'cycles', label: string) {
+    return (
+      <Row label={label}>
+        <div className="row">
+          <NumberField
+            label={label}
+            value={p[key]}
+            max={key === 'cycles' ? 12 : 600}
+            save={(v) => prefs({ [key]: v })}
+          />
+          <small>{key === 'cycles' ? 'sessions' : 'min'}</small>
+        </div>
+      </Row>
+    )
   }
-  function shortcut(key:'barKey'|'captureKey',label:string,options:string[]){
-    return <Row label={label}><select aria-label={label} value={p[key]} onChange={e=>prefs({[key]:e.target.value})}>{options.map(o=><option key={o}>{o}</option>)}</select></Row>
+  function shortcut(key: 'barKey' | 'captureKey', label: string, options: string[]) {
+    return (
+      <Row label={label}>
+        <select aria-label={label} value={p[key]} onChange={(e) => prefs({ [key]: e.target.value })}>
+          {options.map((o) => (
+            <option key={o}>{o}</option>
+          ))}
+        </select>
+      </Row>
+    )
   }
-  return <div className="settings">
-    <section className="settings-tabs">{names.map(n=><button key={n} aria-pressed={n===tab} onClick={()=>choose(n)}>{n}</button>)}</section>
-    <section className="settings-panel" key={tab}>
-      <h2>{tab}</h2>
-      {tab==='General'&&<>
-        {toggle('closeToTray','Close to system tray')}
-        <Row label="Version"><span>Attune 0.1.0</span></Row>
-        <Row label="App"><button className="soft" onClick={()=>win('quit')}>Quit Attune</button></Row>
-      </>}
-      {tab==='Appearance'&&<>
-        <Row label="Theme"><Seg options={['Dark','Light'] as const} value={p.dark?'Dark':'Light'} change={v=>prefs({dark:v==='Dark'})}/></Row>
-        {toggle('compactNav','Compact sidebar')}{toggle('landscape','Mountain landscape')}
-      </>}
-      {tab==='Timer'&&<>
-        {number('work','Pomodoro')}{number('countdown','Countdown')}{number('deep','Deep Work')}
-        <h3>Breaks</h3>{number('rest','Short break')}{number('longRest','Long break')}{number('cycles','Long break after')}
-      </>}
-      {tab==='Notifications'&&<>
-        {toggle('notify','Session notifications')}{toggle('sound','End chime')}{toggle('reminders','Distraction reminders')}
-      </>}
-      {tab==='Focus Detection'&&<Rules/>}
-      {tab==='Privacy'&&<>
-        <div className="setting row"><LockKeyhole/><span className="grow">{d.on?'Detection on':'Detection off'}</span>{d.on&&<button className="soft" onClick={()=>monitor('stop')}>Stop detection</button>}</div>
-        <p>Local processing only. No screenshots, keystrokes or clipboard data. Detection ends on pause, break, lock or finish.</p>
-        <h3>Excluded apps</h3><p>Comma-separated app names. Exclusions apply before title analysis.</p>
-        <textarea aria-label="Excluded apps" maxLength={1200} defaultValue={p.exclusions} onBlur={e=>{if(e.target.value!==p.exclusions)prefs({exclusions:e.target.value})}}/>
-      </>}
-      {tab==='Shortcuts'&&<>
-        {shortcut('barKey','Toggle Attune Bar',['Ctrl+Shift+B','Ctrl+Alt+B','Off'])}
-        {shortcut('captureKey','Quick capture',['Ctrl+Shift+Space','Ctrl+Shift+J','Ctrl+Alt+P','Off'])}
-        <Row label="Start, pause or resume"><kbd>Space</kbd></Row><Row label="New task"><kbd>Ctrl N</kbd></Row>
-        <Row label="Switch view"><kbd>Ctrl 1–6</kbd></Row><Row label="Immersive focus"><kbd>F11</kbd></Row>
-      </>}
-      {tab==='Audio'&&<>
-        <Row label="Master volume"><Slider name="Master volume" value={p.master} change={master=>prefs({master})}/></Row>
-        {toggle('fade','Fade audio in and out')}{toggle('linkAudio','Follow focus sessions')}
-      </>}
-      {tab==='Data'&&<>
-        <Row label="Local records"><button className="soft" onClick={()=>win('export')}><Download/>Export JSON</button></Row>
-        <p>Exports include tasks, thoughts, settings and recorded app names.</p>
-        <Row label="Reset Attune"><button className="danger" onClick={()=>win('erase')}>Delete all data</button></Row>
-      </>}
-    </section>
-  </div>
+  return (
+    <div className="settings">
+      <section className="settings-tabs">
+        {names.map((n) => (
+          <button key={n} aria-pressed={n === tab} onClick={() => choose(n)}>
+            {n}
+          </button>
+        ))}
+      </section>
+      <section className="settings-panel" key={tab}>
+        <h2>{tab}</h2>
+        {tab === 'General' && (
+          <>
+            {toggle('closeToTray', 'Close to system tray')}
+            <Row label="Version">
+              <span>Attune 0.1.0</span>
+            </Row>
+            <Row label="App">
+              <button className="soft" onClick={() => win('quit')}>
+                Quit Attune
+              </button>
+            </Row>
+          </>
+        )}
+        {tab === 'Appearance' && (
+          <>
+            <Row label="Theme">
+              <Seg
+                options={['Dark', 'Light'] as const}
+                value={p.dark ? 'Dark' : 'Light'}
+                change={(v) => prefs({ dark: v === 'Dark' })}
+              />
+            </Row>
+            {toggle('compactNav', 'Compact sidebar')}
+            {toggle('landscape', 'Mountain landscape')}
+          </>
+        )}
+        {tab === 'Timer' && (
+          <>
+            {number('work', 'Pomodoro')}
+            {number('countdown', 'Countdown')}
+            {number('deep', 'Deep Work')}
+            <h3>Breaks</h3>
+            {number('rest', 'Short break')}
+            {number('longRest', 'Long break')}
+            {number('cycles', 'Long break after')}
+          </>
+        )}
+        {tab === 'Notifications' && (
+          <>
+            {toggle('notify', 'Session notifications')}
+            {toggle('sound', 'End chime')}
+            {toggle('reminders', 'Distraction reminders')}
+          </>
+        )}
+        {tab === 'Focus Detection' && <Rules />}
+        {tab === 'Privacy' && (
+          <>
+            <div className="setting row">
+              <LockKeyhole />
+              <span className="grow">{d.on ? 'Detection on' : 'Detection off'}</span>
+              {d.on && (
+                <button className="soft" onClick={() => monitor('stop')}>
+                  Stop detection
+                </button>
+              )}
+            </div>
+            <p>
+              Local processing only. No screenshots, keystrokes or clipboard data. Detection ends on pause,
+              break, lock or finish.
+            </p>
+            <h3>Excluded apps</h3>
+            <p>Comma-separated app names. Exclusions apply before title analysis.</p>
+            <textarea
+              aria-label="Excluded apps"
+              maxLength={1200}
+              defaultValue={p.exclusions}
+              onBlur={(e) => {
+                if (e.target.value !== p.exclusions) prefs({ exclusions: e.target.value })
+              }}
+            />
+          </>
+        )}
+        {tab === 'Shortcuts' && (
+          <>
+            {shortcut('barKey', 'Toggle Attune Bar', ['Ctrl+Shift+B', 'Ctrl+Alt+B', 'Off'])}
+            {shortcut('captureKey', 'Quick capture', [
+              'Ctrl+Shift+Space',
+              'Ctrl+Shift+J',
+              'Ctrl+Alt+P',
+              'Off'
+            ])}
+            <Row label="Start, pause or resume">
+              <kbd>Space</kbd>
+            </Row>
+            <Row label="New task">
+              <kbd>Ctrl N</kbd>
+            </Row>
+            <Row label="Switch view">
+              <kbd>Ctrl 1–6</kbd>
+            </Row>
+            <Row label="Immersive focus">
+              <kbd>F11</kbd>
+            </Row>
+          </>
+        )}
+        {tab === 'Audio' && (
+          <>
+            <Row label="Master volume">
+              <Slider name="Master volume" value={p.master} change={(master) => prefs({ master })} />
+            </Row>
+            {toggle('fade', 'Fade audio in and out')}
+            {toggle('linkAudio', 'Follow focus sessions')}
+          </>
+        )}
+        {tab === 'Data' && (
+          <>
+            <Row label="Local records">
+              <button className="soft" onClick={() => win('export')}>
+                <Download />
+                Export JSON
+              </button>
+            </Row>
+            <p>Exports include tasks, thoughts, settings and recorded app names.</p>
+            <Row label="Reset Attune">
+              <button className="danger" onClick={() => win('erase')}>
+                Delete all data
+              </button>
+            </Row>
+          </>
+        )}
+      </section>
+    </div>
+  )
 }

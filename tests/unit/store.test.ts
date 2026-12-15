@@ -1,42 +1,70 @@
-import {expect,it,afterEach,beforeEach} from 'vitest'
-import { Store,update } from '../../src/main/store'
-import {commandSchema,defaults,type Task} from '../../src/shared/model'
+import { expect, it, afterEach, beforeEach } from 'vitest'
+import { Store, update } from '../../src/main/store'
+import { commandSchema, defaults, type Task } from '../../src/shared/model'
 
-const task:Task={id:'a',title:'Draft',due:'',completed:null,estimate:15,next:'',criteria:'',priority:1,subtasks:[]}
-let db:Store
-beforeEach(()=>{db=new Store(':memory:')})
-afterEach(()=>db.close())
-
-it('stores a paused checkpoint without mutating the live timer',()=>{
-  const d=defaults()
-  const live=update(d,{type:'timer',id:d.clock.id,action:'start'},1000)
-  db.save(live,d,7800)
-  expect(live.clock.phase).toBe('running')
-  expect(db.load().clock).toMatchObject({phase:'paused',elapsed:6800,recovered:true,spans:[{start:1000,duration:6800}]})
+const task: Task = {
+  id: 'a',
+  title: 'Draft',
+  due: '',
+  completed: null,
+  estimate: 15,
+  next: '',
+  criteria: '',
+  priority: 1,
+  subtasks: []
+}
+let db: Store
+beforeEach(() => {
+  db = new Store(':memory:')
 })
-it('keeps task order, removes planned blocks and keeps anonymized time after deletion',()=>{
-  const d=defaults()
-  d.tasks=[task,{...task,id:'b'}]
-  d.blocks=[{id:'test',title:task.title,taskId:'a',duration:60,start:12345678}]
+afterEach(() => db.close())
+
+it('stores a paused checkpoint without mutating the live timer', () => {
+  const d = defaults()
+  const live = update(d, { type: 'timer', id: d.clock.id, action: 'start' }, 1000)
+  db.save(live, d, 7800)
+  expect(live.clock.phase).toBe('running')
+  expect(db.load().clock).toMatchObject({
+    phase: 'paused',
+    elapsed: 6800,
+    recovered: true,
+    spans: [{ start: 1000, duration: 6800 }]
+  })
+})
+it('keeps task order, removes planned blocks and keeps anonymized time after deletion', () => {
+  const d = defaults()
+  d.tasks = [task, { ...task, id: 'b' }]
+  d.blocks = [{ id: 'test', title: task.title, taskId: 'a', duration: 60, start: 12345678 }]
   db.save(d)
-  const moved=update(d,{type:'move',id:'b',before:'a'},100)
-  db.save(moved,d)
-  expect(db.load().tasks.map(t=>t.id)).toEqual(['b','a'])
-  const live=update(moved,{type:'timer',action:'start',id:moved.clock.id,taskId:'a'},1000)
-  const del={type:'delete',kind:'task',id:'a'} as const
-  expect(()=>update(live,del,2000)).toThrow()
-  const end=update(live,{type:'timer',action:'finish',id:live.clock.id},6000)
-  db.save(end,moved)
-  const reviewed=update(end,{type:'review',id:end.clock.id,next:'Proofread',outcome:'Completed'},7000)
-  db.save(reviewed,end)
-  expect(db.load().tasks[1]).toMatchObject({completed:7000,next:'Proofread'})
+  const moved = update(d, { type: 'move', id: 'b', before: 'a' }, 100)
+  db.save(moved, d)
+  expect(db.load().tasks.map((t) => t.id)).toEqual(['b', 'a'])
+  const live = update(moved, { type: 'timer', action: 'start', id: moved.clock.id, taskId: 'a' }, 1000)
+  const del = { type: 'delete', kind: 'task', id: 'a' } as const
+  expect(() => update(live, del, 2000)).toThrow()
+  const end = update(live, { type: 'timer', action: 'finish', id: live.clock.id }, 6000)
+  db.save(end, moved)
+  const reviewed = update(
+    end,
+    { type: 'review', id: end.clock.id, next: 'Proofread', outcome: 'Completed' },
+    7000
+  )
+  db.save(reviewed, end)
+  expect(db.load().tasks[1]).toMatchObject({ completed: 7000, next: 'Proofread' })
   expect(db.load().clock.taskId).toBeNull()
-  db.save(update(reviewed,del,9000),reviewed)
+  db.save(update(reviewed, del, 9000), reviewed)
   expect(db.load().blocks).toEqual([])
-  expect(db.load().sessions[0]).toMatchObject({taskId:null,title:'',elapsed:5000,next:''})
+  expect(db.load().sessions[0]).toMatchObject({ taskId: null, title: '', elapsed: 5000, next: '' })
   db.erase()
   expect(db.load()).toEqual(defaults())
 })
-it.each([{type:'task',task:{...task,due:'2030-02-30'}},{type:'capture',text:' '},{type:'window',action:'shell'},{type:'timer',id:'x',action:'start',minutes:-1},{type:'prefs',patch:{dark:true,unknown:1}},{type:'audio',mix:{Rain:2}}])('blocks malformed IPC request %j',cmd=>{
+it.each([
+  { type: 'task', task: { ...task, due: '2030-02-30' } },
+  { type: 'capture', text: ' ' },
+  { type: 'window', action: 'shell' },
+  { type: 'timer', id: 'x', action: 'start', minutes: -1 },
+  { type: 'prefs', patch: { dark: true, unknown: 1 } },
+  { type: 'audio', mix: { Rain: 2 } }
+])('blocks malformed IPC request %j', (cmd) => {
   expect(commandSchema.safeParse(cmd).success).toBe(false)
 })

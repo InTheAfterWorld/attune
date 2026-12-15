@@ -1,97 +1,291 @@
 import { z } from 'zod'
 
-export const modes = ['Pomodoro','Countdown','Stopwatch','Deep Work'] as const
-export const tracks = ['Rain','Forest','Ocean','Cafe','Fireplace','White Noise','Pink Noise','Brown Noise'] as const
-export const workModes = ['Digital','Study','Reading','Offline'] as const
-export type Mode = typeof modes[number]
-export type Work = typeof workModes[number]
-export type Track = typeof tracks[number]
+export const modes = ['Pomodoro', 'Countdown', 'Stopwatch', 'Deep Work'] as const
+export const tracks = [
+  'Rain',
+  'Forest',
+  'Ocean',
+  'Cafe',
+  'Fireplace',
+  'White Noise',
+  'Pink Noise',
+  'Brown Noise'
+] as const
+export const workModes = ['Digital', 'Study', 'Reading', 'Offline'] as const
+export type Mode = (typeof modes)[number]
+export type Work = (typeof workModes)[number]
+export type Track = (typeof tracks)[number]
 const id = z.string().min(1).max(80)
 const title = z.string().trim().min(1).max(200)
 const note = z.string().trim().max(600)
 const minutes = z.int().min(1).max(600)
 const epoch = z.int().nonnegative().max(8640000000000000)
 const taskSchema = z.strictObject({
-  id, title, priority:z.int().min(0).max(3), due:z.union([z.literal(''),z.iso.date()]),
-  estimate:z.int().min(0).max(10000), next:note, criteria:note, completed:epoch.nullable(),
-  subtasks:z.array(z.strictObject({title,done:z.boolean()})).max(100)
+  id,
+  title,
+  priority: z.int().min(0).max(3),
+  due: z.union([z.literal(''), z.iso.date()]),
+  estimate: z.int().min(0).max(10000),
+  next: note,
+  criteria: note,
+  completed: epoch.nullable(),
+  subtasks: z.array(z.strictObject({ title, done: z.boolean() })).max(100)
 })
 export type Task = z.infer<typeof taskSchema>
-const blockSchema=z.strictObject({id,taskId:id.nullable(),title,start:epoch,duration:z.int().min(5).max(1440)})
-export type Block=z.infer<typeof blockSchema>
-export const outcomes=['Completed','Partial','Blocked'] as const
-export type Outcome=typeof outcomes[number]
-export const mixSchema=z.record(z.enum(tracks),z.number().min(0).max(1))
-export type Mix=z.infer<typeof mixSchema>
-const prefsSchema=z.strictObject({
-  dark:z.boolean(),closeToTray:z.boolean(),compactNav:z.boolean(),landscape:z.boolean(),
-  work:minutes, countdown:minutes, deep:minutes, rest:minutes, longRest:minutes,cycles:z.int().min(1).max(12),
-  sound:z.boolean(),notify:z.boolean(), reminders:z.boolean(), master:z.number().min(0).max(1),fade:z.boolean(),
-  linkAudio:z.boolean(),captureKey:z.enum(['Ctrl+Shift+Space','Ctrl+Shift+J','Ctrl+Alt+P','Off']),
-  barKey:z.enum(['Ctrl+Shift+B','Ctrl+Alt+B','Off']), exclusions:z.string().max(1200),
-  rules:z.array(z.strictObject({id,field:z.enum(['App','Title']),match:title,kind:z.enum(['Relevant','Unrelated','Learning','Entertainment'])})).max(200)
+const blockSchema = z.strictObject({
+  id,
+  taskId: id.nullable(),
+  title,
+  start: epoch,
+  duration: z.int().min(5).max(1440)
 })
-export type Prefs=z.infer<typeof prefsSchema>
-export type Rule=Prefs['rules'][number]
-export interface Selection { taskId:string|null; mode:Mode; minutes:number; work:Work }
-export interface Span { start:number; duration:number }
-export interface Stats { apps:Record<string,number>; detours:number; distracted:number; recoveries:number[] }
+export type Block = z.infer<typeof blockSchema>
+export const outcomes = ['Completed', 'Partial', 'Blocked'] as const
+export type Outcome = (typeof outcomes)[number]
+export const mixSchema = z.record(z.enum(tracks), z.number().min(0).max(1))
+export type Mix = z.infer<typeof mixSchema>
+const prefsSchema = z.strictObject({
+  dark: z.boolean(),
+  closeToTray: z.boolean(),
+  compactNav: z.boolean(),
+  landscape: z.boolean(),
+  work: minutes,
+  countdown: minutes,
+  deep: minutes,
+  rest: minutes,
+  longRest: minutes,
+  cycles: z.int().min(1).max(12),
+  sound: z.boolean(),
+  notify: z.boolean(),
+  reminders: z.boolean(),
+  master: z.number().min(0).max(1),
+  fade: z.boolean(),
+  linkAudio: z.boolean(),
+  captureKey: z.enum(['Ctrl+Shift+Space', 'Ctrl+Shift+J', 'Ctrl+Alt+P', 'Off']),
+  barKey: z.enum(['Ctrl+Shift+B', 'Ctrl+Alt+B', 'Off']),
+  exclusions: z.string().max(1200),
+  rules: z
+    .array(
+      z.strictObject({
+        id,
+        field: z.enum(['App', 'Title']),
+        match: title,
+        kind: z.enum(['Relevant', 'Unrelated', 'Learning', 'Entertainment'])
+      })
+    )
+    .max(200)
+})
+export type Prefs = z.infer<typeof prefsSchema>
+export type Rule = Prefs['rules'][number]
+export interface Selection {
+  taskId: string | null
+  mode: Mode
+  minutes: number
+  work: Work
+}
+export interface Span {
+  start: number
+  duration: number
+}
+export interface Stats {
+  apps: Record<string, number>
+  detours: number
+  distracted: number
+  recoveries: number[]
+}
 export interface Session extends Selection {
-  id:string; title:string; start:number; end:number; elapsed:number; spans:Span[]; stats:Stats
-  outcome?:Outcome; next?:string; completed:boolean
+  id: string
+  title: string
+  start: number
+  end: number
+  elapsed: number
+  spans: Span[]
+  stats: Stats
+  outcome?: Outcome
+  next?: string
+  completed: boolean
 }
 export interface Clock extends Selection {
-  id:string; title:string; phase:'ready'|'running'|'paused'|'finished'; rest:boolean; elapsed:number
-  since:number; start:number; target:number; spans:Span[]; cycle:number; recovered:boolean; stats:Stats
+  id: string
+  title: string
+  phase: 'ready' | 'running' | 'paused' | 'finished'
+  rest: boolean
+  elapsed: number
+  since: number
+  start: number
+  target: number
+  spans: Span[]
+  cycle: number
+  recovered: boolean
+  stats: Stats
 }
-export type Activity='Active work'|'Passive learning'|'Passive entertainment'|'Offline work'|'Idle'|'Unknown'|'Unrelated'|'Neutral'
-export type Intervention='none'|'hint'|'reminder'|'recovery'
+export type Activity =
+  | 'Active work'
+  | 'Passive learning'
+  | 'Passive entertainment'
+  | 'Offline work'
+  | 'Idle'
+  | 'Unknown'
+  | 'Unrelated'
+  | 'Neutral'
+export type Intervention = 'none' | 'hint' | 'reminder' | 'recovery'
 export interface Detection {
-  on:boolean; titles:boolean; activity:Activity; reason:string; score:number; app:string; level:Intervention; seconds:number
+  on: boolean
+  titles: boolean
+  activity: Activity
+  reason: string
+  score: number
+  app: string
+  level: Intervention
+  seconds: number
 }
 export interface Data {
-  tasks:Task[]; blocks:Block[]; sessions:Session[]; thoughts:{id:string;text:string;at:number}[]
-  prefs:Prefs; clock:Clock; mix:Mix; presets:{name:string; mix:Mix}[]
+  tasks: Task[]
+  blocks: Block[]
+  sessions: Session[]
+  thoughts: { id: string; text: string; at: number }[]
+  prefs: Prefs
+  clock: Clock
+  mix: Mix
+  presets: { name: string; mix: Mix }[]
 }
 export interface Snapshot extends Data {
-  detection:Detection; available:boolean; playing:boolean; bar:boolean; errors:string[]; serial:number; sampled:number
+  detection: Detection
+  available: boolean
+  playing: boolean
+  bar: boolean
+  errors: string[]
+  serial: number
+  sampled: number
 }
-const windowAction=z.enum(['min','max','close','main','bar','capture','doneCapture','expand','collapse','fullscreen','export','erase','quit'])
-export const commandSchema=z.discriminatedUnion('type',[
-  z.strictObject({type:z.literal('window'),action:windowAction}),
-  z.strictObject({type:z.literal('prefs'),patch:prefsSchema.partial()}),
-  z.strictObject({type:z.literal('task'),task:taskSchema}),
-  z.strictObject({type:z.literal('move'),id,before:id}),
-  z.strictObject({type:z.literal('delete'),kind:z.enum(['task','block','thought','preset']),id}),
-  z.strictObject({type:z.literal('block'),block:blockSchema}),
-  z.strictObject({type:z.literal('capture'),text:note.min(1)}),
-  z.strictObject({type:z.literal('select'),mode:z.enum(modes).optional(),taskId:id.nullable().optional(),minutes:minutes.optional(),work:z.enum(workModes).optional()}),
-  z.strictObject({type:z.literal('timer'),id,action:z.enum(['start','pause','resume','finish','extend','rest','reset','discard','restart']),taskId:id.nullable().optional(),minutes:minutes.optional()}),
-  z.strictObject({type:z.literal('review'),id,outcome:z.enum(outcomes).optional(),next:note}),
-  z.strictObject({type:z.literal('monitor'),action:z.enum(['allow','titles','stop','correct','snooze','lost','return'])}),
-  z.strictObject({type:z.literal('audio'),mix:mixSchema.optional(),playing:z.boolean().optional(),save:z.string().trim().min(1).max(55).optional()})
+const windowAction = z.enum([
+  'min',
+  'max',
+  'close',
+  'main',
+  'bar',
+  'capture',
+  'doneCapture',
+  'expand',
+  'collapse',
+  'fullscreen',
+  'export',
+  'erase',
+  'quit'
 ])
-export type Command=z.infer<typeof commandSchema>
-export type WindowAction=z.infer<typeof windowAction>
-export type Notice='capture'|'chime'|'focus'|'immersive'|'closeCapture'
+export const commandSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('window'), action: windowAction }),
+  z.strictObject({ type: z.literal('prefs'), patch: prefsSchema.partial() }),
+  z.strictObject({ type: z.literal('task'), task: taskSchema }),
+  z.strictObject({ type: z.literal('move'), id, before: id }),
+  z.strictObject({ type: z.literal('delete'), kind: z.enum(['task', 'block', 'thought', 'preset']), id }),
+  z.strictObject({ type: z.literal('block'), block: blockSchema }),
+  z.strictObject({ type: z.literal('capture'), text: note.min(1) }),
+  z.strictObject({
+    type: z.literal('select'),
+    mode: z.enum(modes).optional(),
+    taskId: id.nullable().optional(),
+    minutes: minutes.optional(),
+    work: z.enum(workModes).optional()
+  }),
+  z.strictObject({
+    type: z.literal('timer'),
+    id,
+    action: z.enum(['start', 'pause', 'resume', 'finish', 'extend', 'rest', 'reset', 'discard', 'restart']),
+    taskId: id.nullable().optional(),
+    minutes: minutes.optional()
+  }),
+  z.strictObject({ type: z.literal('review'), id, outcome: z.enum(outcomes).optional(), next: note }),
+  z.strictObject({
+    type: z.literal('monitor'),
+    action: z.enum(['allow', 'titles', 'stop', 'correct', 'snooze', 'lost', 'return'])
+  }),
+  z.strictObject({
+    type: z.literal('audio'),
+    mix: mixSchema.optional(),
+    playing: z.boolean().optional(),
+    save: z.string().trim().min(1).max(55).optional()
+  })
+])
+export type Command = z.infer<typeof commandSchema>
+export type WindowAction = z.infer<typeof windowAction>
+export type Notice = 'capture' | 'chime' | 'focus' | 'immersive' | 'closeCapture'
 export interface Bridge {
-  send:(cmd:Command)=>Promise<void>
-  read:()=>Promise<Snapshot>
-  watch:(handler:(s:Snapshot)=>void)=>()=>void
-  notice:(handler:(n:Notice)=>void)=>()=>void
+  send: (cmd: Command) => Promise<void>
+  read: () => Promise<Snapshot>
+  watch: (handler: (s: Snapshot) => void) => () => void
+  notice: (handler: (n: Notice) => void) => () => void
 }
-export function duration(mode:Mode,p:Prefs) {
-  return mode==='Deep Work'?p.deep:mode==='Countdown'?p.countdown:p.work
+export function duration(mode: Mode, p: Prefs) {
+  return mode === 'Deep Work' ? p.deep : mode === 'Countdown' ? p.countdown : p.work
 }
-export function defaults():Data {
+export function defaults(): Data {
   return {
-    prefs:{dark:true,closeToTray:true,compactNav:false,landscape:true,work:25,deep:90,countdown:15,rest:5,longRest:15,cycles:4,
-      sound:true,notify:true,reminders:true,master:0.65,fade:true,linkAudio:false,captureKey:'Ctrl+Shift+Space',barKey:'Ctrl+Shift+B',
-      exclusions:'1Password, KeePass, Bitwarden, Dashlane, LastPass',rules:[]},
-    tasks:[],blocks:[],thoughts:[],sessions:[],presets:[],
-    clock:{id:'initial',phase:'ready',title:'',mode:'Pomodoro',work:'Digital',minutes:25,target:1500000,elapsed:0,start:0,since:0,taskId:null,spans:[],rest:false,cycle:0,recovered:false,stats:emptyStats()},
-    mix:{Rain:0.55,Forest:0,Ocean:0,Cafe:0,Fireplace:0,'White Noise':0,'Pink Noise':0,'Brown Noise':0}
+    prefs: {
+      dark: true,
+      closeToTray: true,
+      compactNav: false,
+      landscape: true,
+      work: 25,
+      deep: 90,
+      countdown: 15,
+      rest: 5,
+      longRest: 15,
+      cycles: 4,
+      sound: true,
+      notify: true,
+      reminders: true,
+      master: 0.65,
+      fade: true,
+      linkAudio: false,
+      captureKey: 'Ctrl+Shift+Space',
+      barKey: 'Ctrl+Shift+B',
+      exclusions: '1Password, KeePass, Bitwarden, Dashlane, LastPass',
+      rules: []
+    },
+    tasks: [],
+    blocks: [],
+    thoughts: [],
+    sessions: [],
+    presets: [],
+    clock: {
+      id: 'initial',
+      phase: 'ready',
+      title: '',
+      mode: 'Pomodoro',
+      work: 'Digital',
+      minutes: 25,
+      target: 1500000,
+      elapsed: 0,
+      start: 0,
+      since: 0,
+      taskId: null,
+      spans: [],
+      rest: false,
+      cycle: 0,
+      recovered: false,
+      stats: emptyStats()
+    },
+    mix: {
+      Rain: 0.55,
+      Forest: 0,
+      Ocean: 0,
+      Cafe: 0,
+      Fireplace: 0,
+      'White Noise': 0,
+      'Pink Noise': 0,
+      'Brown Noise': 0
+    }
   }
 }
-export const emptyStats=():Stats=>({apps:{},detours:0,distracted:0,recoveries:[]})
-export const off=():Detection=>({on:false,titles:false,activity:'Unknown',score:0,reason:'Detection off',app:'',level:'none',seconds:0})
+export const emptyStats = (): Stats => ({ apps: {}, detours: 0, distracted: 0, recoveries: [] })
+export const off = (): Detection => ({
+  on: false,
+  titles: false,
+  activity: 'Unknown',
+  score: 0,
+  reason: 'Detection off',
+  app: '',
+  level: 'none',
+  seconds: 0
+})

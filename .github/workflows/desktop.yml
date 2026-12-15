@@ -35,6 +35,15 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run e2e
+        env:
+          ATTUNE_SHOTS: test-results/screenshots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Desktop-test-diagnostics
+          path: test-results
+          retention-days: 3
+          if-no-files-found: ignore
       - run: npm run package:win
       - uses: actions/upload-artifact@v4
         with:

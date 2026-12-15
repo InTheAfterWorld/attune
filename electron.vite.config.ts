@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 
 export default defineConfig({
-  main: {build:{externalizeDeps:false,rollupOptions:{external:['node:sqlite']}}},
-  preload: {build:{rollupOptions:{output:{format:'cjs'}}}},
-  renderer: {build:{minify:true},plugins:[react(), tailwind()]}
+  main: { build: { externalizeDeps: false, rollupOptions: { external: ['node:sqlite'] } } },
+  preload: { build: { rollupOptions: { output: { format: 'cjs' } } } },
+  renderer: { build: { minify: true }, plugins: [react(), tailwind()] }
 })

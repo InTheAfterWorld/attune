@@ -18,6 +18,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     $handle = [Foreground]::GetForegroundWindow()
     [uint32]$owner = 0
     [void][Foreground]::GetWindowThreadProcessId($handle,[ref]$owner)
+    $item.own = ($owner -eq $request.owner)
     $name = (Get-Process -Id $owner).ProcessName
     $blocked = ($owner -eq 0 -or $owner -eq $request.owner -or $name -in @('LockApp','LogonUI','CredentialUIBroker','consent','Attune','electron','1Password','KeePass','Bitwarden'))
     foreach ($s in $request.exclusions) {
