@@ -9,7 +9,7 @@ import {Landscape} from './Landscape'
 export function TaskPicker(){
   const {tasks,clock:c}=useData()
   const [query,setQuery]=useState('')
-  if(c.phase!=='ready')return <div className="task-name ellipsis">{c.rest?'Break':c.title||'Open focus'}</div>
+  if(c.phase!=='ready')return <div className="task-name ellipsis">{c.rest?(c.title?'Next · '+c.title:'Break'):c.title||'Open focus'}</div>
   return <Pop className="taskpicker" trigger={<button className="taskpick"><CircleDashed/><span className="ellipsis">{c.title||'Select a task'}</span><ChevronDown size={14}/></button>}>
     {close=>{
       const pick=async(id:string|null)=>{await send({type:'select',taskId:id});setQuery('');close()}
@@ -98,7 +98,7 @@ export function Detection(){
 export function SoundPicker(){
   const {mix,playing}=useData()
   const active=tracks.filter(t=>mix[t]>0)
-  return <Pop align="start" trigger={<button className={'plain '+(playing?'accent':'')}><Headphones/>{playing?(active.length===1?active[0]:'Mix'):'Soundscape'}<ChevronDown size={13}/></button>}>
+  return <Pop align="start" trigger={<button aria-label={playing?undefined:'Choose soundscape'} className={'plain '+(playing?'accent':'')}><Headphones/>{playing?(active.length===1?active[0]:'Mix'):'Soundscape'}<ChevronDown size={13}/></button>}>
     {close=><>{tracks.map(t=><button className="menu-item" key={t} onClick={()=>{
       const single={...mix};for(const key of tracks)single[key]=key===t?0.6:0
       send({type:'audio',mix:single,playing:true});close()
@@ -114,6 +114,7 @@ export function Recovery(){
   const manual=v.level==='recovery'
   return <div className="recovery stack">
     <strong>{manual?'Back to work': 'Still on task?'}</strong>
+    {v.on&&v.app&&v.seconds>0&&<small className="muted ellipsis">{v.app} · {v.seconds}s</small>}
     <span className="wrap recovery-note">{task?.next||c.title||'Focus session'}</span>
     <div className="row">
       <button className="primary" onClick={()=>monitor('return')}><CornerUpLeft/>Return</button>
@@ -153,7 +154,7 @@ export function Focus(){
     {p.landscape&&<Landscape/>}
     <div className="focus-content">
       {c.phase==='finished'?<Review key={c.id}/>:<>
-      {!immersive&&<div className="focus-modes">{ready?<Seg options={modes} value={c.mode} change={choose}/>:<div className="row small muted"><Timer/>{c.rest?'Break':c.mode}</div>}</div>}
+      {!immersive&&<div className="focus-modes">{ready?<Seg options={modes} value={c.mode} change={choose}/>:<div className="row small muted"><Timer/>{c.mode}</div>}</div>}
       <TaskPicker/>
       {prompt?<div className="recovery-panel"><span className="medium-time">{display}</span><Recovery/></div>:<Dial/>}
       <Controls/>

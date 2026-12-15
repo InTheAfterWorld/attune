@@ -73,7 +73,7 @@ body.bar{background:transparent!important}
 .small-time{font-size:19px;letter-spacing:-.05em;padding:4px}
 .medium-time{font-family:Geist,sans-serif;font-variant-numeric:tabular-nums;font-size:44px;font-weight:400;letter-spacing:-.06em}
 .expanded .bar-top{min-height:50px;border-bottom:1px solid var(--line);gap:4px}
-.expanded .bar-title small{font-size:11px}.bar-progress{width:26px;height:26px;color:var(--sage)}.bar-progress circle{stroke:var(--rail)}.bar-progress .active-ring{stroke:currentColor}.detour .bar-progress{color:var(--warn)}.bar-body:not(.expanded) .bar-title small{font-size:15px;font-family:Mono;letter-spacing:-.04em;color:var(--sage)}.bar-state{font-size:12px;color:var(--dim)}.detour .bar-state{color:var(--warn)}
+.expanded .bar-title small{font-size:11px}.bar-progress{width:26px;height:26px;color:var(--sage)}.bar-progress circle{stroke:var(--rail)}.bar-progress .active-ring{stroke:currentColor}.detour .bar-progress{color:var(--warn)}.bar-body:not(.expanded) .bar-title small{font-size:15px;font-family:Geist;font-weight:510;font-variant-numeric:tabular-nums;letter-spacing:-.025em;color:var(--sage)}.bar-state{font-size:12px;color:var(--dim)}.detour .bar-state{color:var(--warn)}
 .bar-content{flex:1;min-height:0;padding:9px 18px;display:flex;flex-direction:column;justify-content:center;animation:enter .15s}
 .bar-details{display:flex;flex-direction:column;align-items:center;gap:8px}
 .bar-details .taskpick,.bar-details .task-name{font-size:14px;max-width:97%}

@@ -37,9 +37,9 @@ export function Bar(){
       
       <button title={!expanded?c.title:undefined} className="bar-title" onClick={()=>win(expanded?'collapse':'expand')} disabled={capture}>
         <span className="ellipsis">{expanded?'Attune':prompt?'Back to task':c.rest?'Break':c.title||c.mode}</span>
-        <small>{!expanded?display:v.on?v.titles?'App + title':'App only':label}</small>
+        <small>{!expanded?display:prompt||done||capture?display:v.on?v.titles?'App + title':'App only':c.rest?c.mode:label}</small>
       </button>
-      {v.on?<Icon label="Stop detection" className="accent" onClick={()=>monitor('stop')}><ShieldCheck/></Icon>:expanded?<span className="row muted small"><Shield size={14}/>Off</span>:running&&c.title&&!c.rest?null:<span className="bar-state">{label}</span>}
+      {v.on?<Icon label="Stop detection" className="accent" onClick={()=>monitor('stop')}><ShieldCheck/></Icon>:expanded?<span className="row muted small" title="Detection off"><Shield size={14}/>Off</span>:running&&(c.title||c.rest)?null:<span className="bar-state">{label}</span>}
       {expanded?<Icon label="Open Attune" onClick={()=>win('main')}><PanelTopOpen/></Icon>:<>
         <Icon label={desc} className="barplay" onClick={()=>done?win('expand'):primary()}>{running?<Pause fill="currentColor"/>:<Play fill="currentColor"/>}</Icon>
         {!ready&&!done&&<Icon label="Finish session" onClick={()=>timer('finish')}><Square fill="currentColor" size={13}/></Icon>}
@@ -60,7 +60,7 @@ export function Bar(){
         </div>
         <div className="row between bar-options">
           {ready?<ModePicker/>:<SoundPicker/>}
-          {ready?<WorkPicker/>:running&&!c.rest?<button className="plain" onClick={()=>monitor('lost')}><Route/>Off track</button>:<span className="muted">{label}</span>}
+          {ready?<WorkPicker/>:running&&!c.rest?<button className="plain" onClick={()=>monitor('lost')}><Route/>Off track</button>:null}
         </div>
       </div>}</div>}
   </div>

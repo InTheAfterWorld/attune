@@ -50,14 +50,14 @@ function startReader(titles:boolean){
   stop()
   showBar()
   engine.start(titles)
-  stopReader=observeWindow(resources,titles,data.prefs.exclusions,s=>{
+  try{stopReader=observeWindow(resources,titles,data.prefs.exclusions,s=>{
     deadline()
     if(!allowed()||!bar.isVisible()){stop();publish();return}
     const prev=engine.view.level
     engine.observe(s,now(),data.clock,data.prefs,data.tasks.find(t=>t.id===data.clock.taskId))
     if(engine.view.level==='reminder'&&prev!=='reminder')sizeBar(true)
     publish()
-  },()=>{stop();problem('Window detection unavailable. Monitoring stopped.')})
+  },()=>{stop();problem('Window detection unavailable. Monitoring stopped.')})}catch{stop();publish();throw Error('Window detection unavailable.')}
 }
 function snap(){
   if(snapping)return
@@ -127,7 +127,7 @@ function shortcuts(){
     if(shortcut!=='Off'&&!globalShortcut.register(shortcut,fn))errors.push('Shortcut unavailable: '+shortcut)
 }
 function afterTimer(){
-  if(!allowed())stop()
+  if(data.clock.phase!=='running'||data.clock.rest||data.clock.work==='Offline'&&engine.view.on)stop()
   if(data.prefs.linkAudio)playing=data.clock.phase==='running'&&!data.clock.rest
   if(data.clock.phase==='finished'&&bar.isVisible())sizeBar(true)
   menu();publish()
@@ -156,7 +156,7 @@ function apply(a:Command){
   deadline()
   if(a.type==='monitor'){
     if(a.action==='allow'||a.action==='titles')startReader(a.action==='titles')
-    else if(allowed()&&a.action!=='stop'){
+    else if(data.clock.phase==='running'&&!data.clock.rest&&a.action!=='stop'){
       engine.respond(a.action,now(),data.clock)
       if(a.action==='lost'&&bar.isVisible())sizeBar(true)
     }
