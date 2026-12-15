@@ -47,7 +47,8 @@ jobs:
       - run: npm run package:win
       - name: Launch the unpacked executable
         run: |
-          Expand-Archive release/Attune-0.1.0-win.zip -DestinationPath "$env:RUNNER_TEMP/attune"
+          $archive = Get-Item release/*-win.zip
+          Expand-Archive $archive.FullName -DestinationPath "$env:RUNNER_TEMP/attune"
           node tests/packaged.mjs "$env:RUNNER_TEMP/attune/Attune.exe"
       - uses: actions/upload-artifact@v4
         with:

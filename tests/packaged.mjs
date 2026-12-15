@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test'
 import { _electron } from 'playwright'
 import { strict as assert } from 'node:assert'
 import { mkdtempSync, rmSync, existsSync } from 'node:fs'
@@ -15,7 +16,17 @@ const desktop = await _electron.launch({
   chromiumSandbox: !isolatedLinux
 })
 try {
-  const w = await desktop.firstWindow()
+  await expect
+    .poll(
+      () =>
+        desktop
+          .windows()
+          .map((w) => w.url().split('#').pop())
+          .sort(),
+      { timeout: 12000 }
+    )
+    .toEqual(['bar', 'main'])
+  const w = desktop.windows().find((win) => win.url().endsWith('#main'))
   w.setDefaultTimeout(10000)
   const button = (win, name) => win.getByRole('button', { name, exact: true })
   await button(w, 'Start focus').waitFor()

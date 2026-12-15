@@ -278,3 +278,42 @@ test('lock simulation and bar placement keep a session under user control', asyn
     clean(dir)
   }
 })
+
+test('capture returns focus to a synthetic editor for all bar sizes', async () => {
+  const dir = profile()
+  const { p, b, app } = await launch(dir)
+  try {
+    const editor = await app.evaluateHandle(({ BrowserWindow }) => {
+      const w = new BrowserWindow({
+        width: 320,
+        height: 180,
+        title: 'Test editor',
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+      })
+      return w
+    })
+    const hasFocus = () => editor.evaluate((w) => w.isFocused())
+    for (const mode of ['hidden', 'compact', 'expanded']) {
+      if (mode === 'compact') await click(p, 'Show Attune Bar')
+      if (mode === 'expanded') await click(b, 'Expand')
+      await editor.evaluate((w) => {
+        w.show()
+        w.focus()
+      })
+      await expect.poll(hasFocus).toBe(true)
+      await p.evaluate(() => window.attune.send({ type: 'window', action: 'capture' }))
+      await expect.poll(hasFocus).toBe(false)
+      await b.getByLabel('Thought').fill('An idea')
+      await b.getByLabel('Thought').press('Enter')
+      await expect.poll(hasFocus).toBe(true)
+      expect((await read(p)).bar).toBe(mode !== 'hidden')
+      if (mode !== 'hidden')
+        await expect(button(b, mode === 'expanded' ? 'Collapse' : 'Expand')).toBeVisible()
+    }
+    expect((await read(p)).thoughts).toHaveLength(3)
+    await editor.evaluate((w) => w.destroy())
+  } finally {
+    await app.close()
+    clean(dir)
+  }
+})

@@ -190,6 +190,7 @@ function capture() {
   notice(bar, 'capture')
   publish()
 }
+let returningFocus = false
 function restore() {
   const prev = captureRestore
   captureRestore = null
@@ -197,7 +198,22 @@ function restore() {
   if (prev === 'hidden') hideBar()
   else {
     sizeBar(prev === 'expanded')
-    bar.blur()
+    if (bar.isFocused()) {
+      // Hiding returns focus to the previous native window. A plain blur can
+      // leave no window focused. Remap the bar without activating it again.
+      returningFocus = true
+      try {
+        bar.hide()
+        bar.showInactive()
+      } finally {
+        returningFocus = false
+        if (!bar.isVisible()) {
+          stop()
+          menu()
+          publish()
+        }
+      }
+    }
   }
 }
 function runTimer(action: 'pause' | 'resume' | 'start' | 'finish') {
@@ -505,7 +521,7 @@ async function boot() {
     }
   })
   bar.on('hide', () => {
-    if (engine.view.on) {
+    if (!returningFocus && engine.view.on) {
       stop()
       menu()
       publish()

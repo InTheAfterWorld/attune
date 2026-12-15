@@ -21,10 +21,19 @@ export async function launch(dir: string) {
     chromiumSandbox: !process.env.ATTUNE_CONTAINER_TEST
   })
   app.on('window', (p) => p.on('pageerror', (e) => errors.push(e.message)))
-  const p = await app.firstWindow()
+  await expect
+    .poll(
+      () =>
+        app
+          .windows()
+          .map((w) => w.url().split('#').pop())
+          .sort(),
+      { timeout: 12000 }
+    )
+    .toEqual(['bar', 'main'])
+  const p = app.windows().find((w) => w.url().endsWith('#main'))!
   p.setDefaultTimeout(5000)
   await expect(p.locator('aside')).toBeVisible()
-  await expect.poll(() => app.windows().length).toBe(2)
   const b = app.windows().find((w) => w !== p)!
   if (process.env.CI) {
     b.on('console', (msg) => {
