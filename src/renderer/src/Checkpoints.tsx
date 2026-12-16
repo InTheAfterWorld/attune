@@ -10,9 +10,10 @@ export function Review() {
   const task = tasks.find((t) => t.id === c.taskId)
   const [outcome, chooseOutcome] = useState<Outcome>()
   const [next, setNext] = useState(task?.next ?? '')
+  const [progress, setProgress] = useState('')
   const rest = restMinutes(data)
   async function save(takeBreak = false) {
-    if (await send({ type: 'review', id: c.id, outcome, next, takeBreak })) {
+    if (await send({ type: 'review', id: c.id, outcome, next, progress, takeBreak })) {
       if (isBar) win('collapse')
     }
   }
@@ -45,6 +46,13 @@ export function Review() {
           </button>
         ))}
       </div>
+      <input
+        aria-label="Progress"
+        placeholder={outcome === 'Blocked' ? 'What got in the way?' : 'What changed?'}
+        maxLength={600}
+        value={progress}
+        onChange={(e) => setProgress(e.target.value)}
+      />
       <input
         aria-label="Next step"
         placeholder="Next step"

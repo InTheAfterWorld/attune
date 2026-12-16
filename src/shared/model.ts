@@ -109,6 +109,7 @@ export interface Profile {
 }
 export interface Session extends Selection {
   entries?: Entry[]
+  progress?: string
   id: string
   title: string
   start: number
@@ -243,6 +244,7 @@ export const commandSchema = z.discriminatedUnion('type', [
     id,
     outcome: z.enum(outcomes).optional(),
     next: note,
+    progress: note.optional(),
     takeBreak: z.boolean().optional()
   }),
   z.strictObject({ type: z.literal('remember'), id, app: title }),

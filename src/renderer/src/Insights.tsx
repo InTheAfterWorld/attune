@@ -1,18 +1,52 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, ChevronDown, Clock3 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ChevronDown, Clock3, Play } from 'lucide-react'
 import { addDays, format, startOfWeek, startOfDay, isSameDay } from 'date-fns'
-import { span, useData } from './state'
+import { span, useData, startTask } from './state'
 import { Icon, Seg } from './ui'
-import { total, overlapSpans } from '../../domain/stats'
+import { total, overlapSpans, recap } from '../../domain/stats'
 
+import type { Session } from '../../shared/model'
+import { formatTime } from '../../domain/clock'
+
+export function Progress({ session: s }: { session: Session }) {
+  return (
+    <div className="progress-log wrap">
+      {s.entries
+        ?.toSorted((a, b) => a.at - b.at)
+        .map((e, i) => (
+          <p key={i}>
+            <small>
+              {formatTime(e.at / 1000)} · {e.kind}
+              {e.kind === 'Side trip' ? ' · ' + span(e.duration) : ''}
+            </small>
+            {e.text}
+            {e.kind === 'Side trip' && e.result && <span> → {e.result}</span>}
+          </p>
+        ))}
+      {s.progress && (
+        <p>
+          <small>{s.outcome === 'Blocked' ? 'Blocker' : 'Progress'}</small>
+          {s.progress}
+        </p>
+      )}
+      {s.next && (
+        <p>
+          <small>Next step</small>
+          {s.next}
+        </p>
+      )}
+    </div>
+  )
+}
 export function Insights() {
-  const { sessions, tasks } = useData()
+  const { sessions, tasks, clock } = useData()
   const [day, select] = useState(new Date()),
     [view, mode] = useState<'Day' | 'Week'>('Week')
   const week = view === 'Week',
     count = week ? 7 : 1
   const start = +(week ? startOfWeek(day, { weekStartsOn: 1 }) : startOfDay(day)),
     end = +addDays(start, count)
+  const daily = week ? [] : recap(sessions, start, end)
   const time = total(sessions, start, end)
   const records = sessions.filter(
     (s) => (s.start >= start && s.start < end) || overlapSpans(s, start, end).length
@@ -125,6 +159,31 @@ export function Insights() {
             </section>
           </div>
         )}
+        {daily.length > 0 && (
+          <section className="recap">
+            <h3>Daily recap</h3>
+            {daily.map((s) => {
+              const task = tasks.find((t) => t.id === s.taskId && !t.completed)
+              const last = s.entries?.at(-1)
+              const detail = s.progress || (last?.kind === 'Side trip' && last.result) || last?.text
+              return (
+                <div className="row" key={s.id}>
+                  <div className="grow wrap">
+                    <strong>{s.title || 'Open focus'}</strong>
+                    {s.outcome && <small> · {s.outcome}</small>}
+                    {detail && <p>{detail}</p>}
+                    {s.next && <p className="accent">Next · {s.next}</p>}
+                  </div>
+                  {task && clock.phase === 'ready' && (
+                    <button className="plain" onClick={() => startTask(task.id)}>
+                      <Play /> Continue
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </section>
+        )}
         <h3>Sessions</h3>
         {records.length === 0 && (
           <div className="blank">
@@ -143,7 +202,7 @@ export function Insights() {
             </summary>
             <div>
               {s.mode} · {s.work} · {format(s.start, 'HH:mm')} – {format(s.end, 'HH:mm')}
-              {s.next && <p className="wrap">Next step · {s.next}</p>}
+              <Progress session={s} />
               {s.stats.detours > 0 && (
                 <p>
                   {s.stats.detours} {s.stats.detours === 1 ? 'detour' : 'detours'}

@@ -499,12 +499,6 @@ body.bar {
   border-top: 1px solid var(--line);
   padding-top: 7px;
 }
-.bar .review {
-  gap: 8px;
-}
-.bar .review h2 {
-  font-size: 16px;
-}
 .bar .recovery {
   gap: 9px;
 }
@@ -627,8 +621,17 @@ button[aria-label='Focus profiles'] span {
 .bar .bar-options svg {
   width: 14px;
 }
+.bar .review,
 .bar-details:has(.session-note) {
   gap: 6px;
+}
+.bar .review input,
+.bar .review .outcomes button {
+  min-height: 30px;
+  padding-block: 5px;
+}
+.bar .review h2 {
+  font-size: 15px;
 }
 .bar .trip .primary {
   min-height: 34px;

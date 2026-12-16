@@ -742,3 +742,50 @@ input[type='range']:hover::-webkit-slider-thumb {
     gap: 24px;
   }
 }
+
+.recap {
+  margin-bottom: 32px;
+}
+.recap > .row,
+.task-history {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.recap .grow {
+  min-width: 0;
+}
+.recap small,
+.task-history summary,
+.progress-log small {
+  color: var(--dim);
+}
+.recap p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.recap p,
+.progress-log p {
+  margin-top: 5px;
+  font-size: 13px;
+  user-select: text;
+}
+.recap p:not(.accent) {
+  color: var(--dim);
+}
+.task-history summary {
+  font-size: 13px;
+}
+.task-history summary:hover {
+  color: var(--sage);
+}
+.progress-log p {
+  margin-top: 10px;
+  color: var(--ink);
+}
+.progress-log small {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 2px;
+}

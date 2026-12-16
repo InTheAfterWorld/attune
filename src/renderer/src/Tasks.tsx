@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { format } from 'date-fns'
+import { Progress } from './Insights'
 import { ContextMenu } from 'radix-ui'
 import {
   ChevronRight,
@@ -44,7 +46,8 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
   const patch = (values: TaskPatch) => editTask(t.id, values)
   const subtask = (index: number, change: { title: string } | { done: boolean } | null) =>
     send({ type: 'subtask', id: t.id, index, change })
-  const spent = sessions.reduce((sum, s) => (s.taskId === t.id ? sum + s.elapsed : sum), 0)
+  const history = sessions.filter((s) => s.taskId === t.id)
+  const spent = history.reduce((sum, s) => sum + s.elapsed, 0)
   const fields = [
     ['next', 'Next step'],
     ['criteria', 'Completion criteria']
@@ -153,6 +156,19 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
           onChange={(e) => edit(e.target.value)}
         />
       </form>
+      {history.length > 0 && (
+        <>
+          <h4>Progress history</h4>
+          {history.map((s) => (
+            <details className="task-history" key={s.id}>
+              <summary>
+                {format(s.end, 'MMM d · HH:mm')} · {s.outcome || span(s.elapsed)}
+              </summary>
+              <Progress session={s} />
+            </details>
+          ))}
+        </>
+      )}
       <div className="row task-actions">
         {!t.completed && (
           <button disabled={clock.phase !== 'ready'} className="primary" onClick={() => startTask(t.id)}>

@@ -152,7 +152,7 @@ export function update(before: Data, a: Command, now: number): Data {
         d.blocks = d.blocks.filter((b) => b.taskId !== a.id)
         d.sessions = d.sessions.map((s) =>
           s.taskId === a.id
-            ? { ...s, taskId: null, title: '', next: '', entries: undefined }
+            ? { ...s, taskId: null, title: '', next: '', progress: undefined, entries: undefined }
             : s
         )
         if (d.clock.taskId === a.id) ready(d)
@@ -215,7 +215,7 @@ export function update(before: Data, a: Command, now: number): Data {
       if (d.clock.phase !== 'finished' || d.clock.id !== a.id) throw Error('Session already closed.')
       const session = d.sessions.find((s) => s.id === a.id)
       if (!session) throw Error('Session unavailable.')
-      d.sessions = replace(d.sessions, { ...session, outcome: a.outcome, next: a.next })
+      d.sessions = replace(d.sessions, { ...session, outcome: a.outcome, next: a.next, progress: a.progress })
       const task = d.tasks.find((t) => t.id === session.taskId)
       if (task)
         d.tasks = replace(d.tasks, {
