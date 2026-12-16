@@ -4,6 +4,16 @@ Captured from running Electron windows on a virtual Linux display. The task name
 
 [Focus](#focus) · [Attune Bar](#attune-bar) · [Tasks](#tasks) · [Calendar](#calendar) · [Soundscape](#soundscape) · [Insights](#insights) · [Settings](#settings) · [Light appearance](#light-appearance)
 
+## Version 0.2.0
+
+| Pause & Resume | Side trip |
+|---|---|
+| ![Resume note in the bar](pause-bar.png) | ![Answer and return controls](side-trip-bar.png) |
+
+[Pause in Focus](pause-resume.png) · [Side trip](side-trip.png) · [Compact bar](side-trip-compact.png) · [Light appearance](side-trip-light.png)
+
+[Focus profiles](focus-profiles.png) · [Task exception with a synthetic app signal](task-exception.png) · [Session progress](progress-checkpoint.png) · [Task history](task-progress.png) · [Daily recap](daily-recap.png)
+
 ## Focus
 
 ![Ready to focus](focus.png)
@@ -38,9 +48,13 @@ Captured from running Electron windows on a virtual Linux display. The task name
 
 ![Planned blocks and recorded focus](calendar.png)
 
+[Overlapping blocks in day view](calendar-day.png)
+
 ## Soundscape
 
 ![Two tracks playing](soundscape.png)
+
+[Keyboard navigation in the presets menu](presets.png)
 
 ## Insights
 
@@ -51,6 +65,8 @@ Captured from running Electron windows on a virtual Linux display. The task name
 ## Settings
 
 ![Timer preferences](timer-settings.png)
+
+[Local rules with detection off](rules.png)
 
 ## Light appearance
 

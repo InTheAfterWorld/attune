@@ -1,7 +1,7 @@
 {
   "name": "attune-focus",
   "productName": "Attune",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A local desktop timer, planner and focus bar.",
   "author": "Attune",
   "private": true,

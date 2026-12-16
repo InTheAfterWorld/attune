@@ -22,6 +22,10 @@ For an optimized local build, run `npm run build` followed by `npm start`. To pa
 ## Daily use
 
 - **Focus** — Choose a task or start immediately. Select the time to change the duration. The ring tracks remaining time or the current stopwatch minute. Finish to record progress, add a next step or start a break.
+- **Pause & Resume** — Pause from either window or press `Ctrl+Alt+Space` during focus to open the bar and write a resume note. Press Enter to save. A web address in the note gets an open-link button. Resume keeps the task and remaining time. Restarting Attune restores the last saved position paused.
+- **Side trip** — During focus, enter a question to look up. The five-minute reminder uses active focus time and pauses with the session. Record an optional answer, then choose **Back to task** or add five minutes. The focus deadline takes precedence. Use Capture for unrelated ideas.
+- **Profiles** — Choose Coding, Reading or Writing, or save the current mode, duration, work mode, break and mix. A profile sets sound levels without starting playback or granting detection access. Pomodoro long breaks still use Timer settings.
+- **Progress** — On finish, record progress or a blocker and a next step. Open a task for its history or choose **Insights → Day** for the daily recap. **Continue** starts a new interval on the open task.
 - **Attune Bar** — Press `Ctrl+Shift+B`. Drag the ring to reposition the bar. Click the title or chevron to expand. The shield stops active detection.
 - **Capture** — Press `Ctrl+Shift+Space` and save with Enter. Review thoughts in Tasks under Parking lot. Escape cancels.
 - **Tasks** — Press `Ctrl+N` to add a task. Select a row for details, use F2 to rename, or right-click to schedule it. Drop a task before another to reorder.
@@ -31,11 +35,13 @@ For an optimized local build, run `npm run build` followed by `npm start`. To pa
 
 ## Local data and permissions
 
-Detection is off by default. On Windows, configure local rules in Settings, start a session, then choose **Detection off** in Focus. Grant app-only access or explicitly include titles. The grant ends on pause, break, lock, sleep, session end, closing the bar or changing rules or exclusions. A new interval requires a new grant. No title history, screenshot capture, clipboard collection, keystroke logging or AI service is included.
+Detection is off by default. On Windows, start a session, then choose **Detection off** in Focus. Grant app-only access or explicitly include titles. The grant ends on pause, break, lock, sleep, session end, closing the bar or changing rules or exclusions. A new interval requires a new grant. No title history, screenshot capture, clipboard collection, keystroke logging or AI service is included.
 
-Activity matching uses deterministic rules. App names and estimated usage durations can be saved with authorized sessions. An entertainment rule can prompt without recent input. Use it only for contexts that are clearly unrelated. Select **Relevant** to correct the current match. Manual recovery is available through **Off track** with detection disabled.
+Optional starter rules recognize selected editors, readers and streaming apps. A browser alone is insufficient evidence. Entertainment rules can prompt without recent input. Side trips suspend distraction prompts while preserving the current grant. **Off track** works even with detection disabled.
 
-The SQLite database is local and unencrypted. Settings → Data can export JSON or delete local records. Protect exported files separately.
+Choose **Relevant** to correct the current match until detection stops. **Always allow this app for this task** saves the exact app name for the selected task and ends the current grant. Remove it under **Settings → Focus Detection**.
+
+The local SQLite database is unencrypted. It includes notes, links, answers and, for authorized sessions, app names and estimated usage times. **Settings → Data** can export JSON or delete local records. Protect exports and only open links you trust.
 
 ## Verification
 

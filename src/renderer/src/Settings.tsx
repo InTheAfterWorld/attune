@@ -157,7 +157,7 @@ export function Settings() {
           <>
             {toggle('closeToTray', 'Close to system tray')}
             <Row label="Version">
-              <span>Attune 0.1.0</span>
+              <span>Attune 0.2.0</span>
             </Row>
             <Row label="App">
               <button className="soft" onClick={() => win('quit')}>
