@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import { Coffee, CornerUpLeft, X } from 'lucide-react'
-import { outcomes, type Outcome } from '../../shared/model'
+import { outcomes, restMinutes, type Outcome } from '../../shared/model'
 import { useData, timer, monitor, send, win, isBar, span } from './state'
 import { Icon } from './ui'
 
 export function Review() {
-  const { clock: c, sessions, tasks, prefs: p } = useData()
+  const data = useData()
+  const { clock: c, sessions, tasks } = data
   const task = tasks.find((t) => t.id === c.taskId)
   const [outcome, chooseOutcome] = useState<Outcome>()
   const [next, setNext] = useState(task?.next ?? '')
-  const rest = c.mode === 'Pomodoro' && c.cycle === 0 && c.elapsed === c.target ? p.longRest : p.rest
+  const rest = restMinutes(data)
   async function save(takeBreak = false) {
     if (await send({ type: 'review', id: c.id, outcome, next, takeBreak })) {
       if (isBar) win('collapse')
@@ -70,6 +71,8 @@ export function Recovery() {
   const { clock: c, tasks, detection: v } = useData()
   const task = tasks.find((t) => t.id === c.taskId)
   const manual = v.level === 'recovery'
+  const last = c.entries?.at(-1)
+  const cue = last?.kind === 'Pause' ? last.text : last?.result
   return (
     <div className="recovery stack">
       <strong>{manual ? 'Back to work' : 'Still on task?'}</strong>
@@ -78,7 +81,16 @@ export function Recovery() {
           {v.app} · {v.seconds}s
         </small>
       )}
-      <span className="wrap recovery-note">{task?.next || c.title || 'Focus session'}</span>
+      {task && v.on && v.app && v.seconds > 0 && (
+        <button
+          className="plain small"
+          title="Save this app for this task and stop detection"
+          onClick={() => send({ type: 'remember', id: c.id, app: v.app })}
+        >
+          Always allow this app for this task
+        </button>
+      )}
+      <span className="wrap recovery-note">{cue || task?.next || c.title || 'Focus session'}</span>
       <div className="row">
         <button className="primary" onClick={() => monitor('return')}>
           <CornerUpLeft />

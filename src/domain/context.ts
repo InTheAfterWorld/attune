@@ -33,10 +33,15 @@ export function classify(signal: Signal, c: Clock, prefs: Prefs, titles: boolean
     return { ...result, reason: 'Excluded or unavailable' }
   result.app = app
   const title = titles ? (signal.title ?? '') : ''
+  const processName = app.toLowerCase()
+  if (prefs.rules.some((r) => r.taskId && r.taskId === c.taskId && r.match.toLowerCase() === processName))
+    return { ...result, activity: 'Active work', score: 1, reason: 'Allowed for this task' }
   for (const field of ['Title', 'App'] as const) {
     const matches = prefs.rules.filter(
       (r) =>
-        r.field === field && (field === 'Title' ? title : app).toLowerCase().includes(r.match.toLowerCase())
+        !r.taskId &&
+        r.field === field &&
+        (field === 'Title' ? title : app).toLowerCase().includes(r.match.toLowerCase())
     )
     if (!matches.length) continue
     const kind = matches[0].kind
@@ -60,6 +65,7 @@ export function classify(signal: Signal, c: Clock, prefs: Prefs, titles: boolean
     overlap(
       title,
       [
+        c.trip?.goal,
         c.title,
         task?.next,
         task?.criteria,
@@ -73,6 +79,24 @@ export function classify(signal: Signal, c: Clock, prefs: Prefs, titles: boolean
       score: 0.65,
       reason: 'Title matches task keywords'
     }
+  }
+  if (prefs.starterRules) {
+    if (['netflix', 'disneyplus', 'primevideo'].includes(processName))
+      return {
+        ...result,
+        activity: 'Passive entertainment',
+        score: 0.8,
+        reason: 'Streaming app · starter rule'
+      }
+    if (
+      c.profile === 'Coding' &&
+      ['code', 'devenv', 'idea64', 'pycharm64', 'webstorm64', 'cursor'].includes(processName)
+    )
+      return { ...result, activity: 'Active work', score: 0.75, reason: 'Editor · Coding profile' }
+    if (c.work === 'Reading' && ['acrord32', 'acrobat', 'sumatrapdf', 'kindle'].includes(processName))
+      return { ...result, activity: 'Passive learning', score: 0.7, reason: 'Reader · Reading mode' }
+    if (c.profile === 'Writing' && ['winword', 'obsidian', 'typora'].includes(processName))
+      return { ...result, activity: 'Active work', score: 0.7, reason: 'Editor · Writing profile' }
   }
   if (signal.idle >= 60) return { ...result, activity: 'Idle', score: 1, reason: 'No recent input' }
   if (c.work === 'Study' || c.work === 'Reading')
@@ -101,12 +125,17 @@ export class ContextEngine {
   }
   clear() {
     this.view = off()
+    this.corrected = ''
+    this.suppressedUntil = 0
+    this.changeIntention()
+  }
+  changeIntention() {
+    if (this.view.on)
+      this.view = { ...off(), on: true, titles: this.view.titles, reason: 'Waiting for activity' }
     this.context = ''
     this.last = 0
     this.since = 0
     this.manual = false
-    this.corrected = ''
-    this.suppressedUntil = 0
     this.recovering = 0
     this.episodeMs = 0
   }
@@ -177,7 +206,7 @@ export class ContextEngine {
     }
     const passive = v.activity === 'Passive entertainment'
     const eligible = passive || (v.activity === 'Unrelated' && s.idle < 15)
-    if (!eligible || !p.reminders || now < this.suppressedUntil) {
+    if (c.trip || !eligible || !p.reminders || now < this.suppressedUntil) {
       this.since = 0
       this.episodeMs = 0
     } else {

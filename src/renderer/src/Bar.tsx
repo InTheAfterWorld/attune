@@ -14,9 +14,10 @@ import {
   ArrowRight
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import { useUI, useData, useTime, win, primary, send, timer, monitor } from './state'
+import { useUI, useData, useTime, time, win, primary, send, timer, monitor } from './state'
 import { Review, Recovery } from './Checkpoints'
-import { formatTime } from '../../domain/clock'
+import { formatTime, tripLeft } from '../../domain/clock'
+import { StartTrip, SessionNote, TripActions, ProfilePicker } from './Continuity'
 import { TaskPicker, Duration, ModePicker, SoundPicker, WorkPicker } from './FocusPickers'
 import { Icon } from './ui'
 
@@ -69,6 +70,9 @@ export function Bar() {
   const running = c.phase === 'running',
     done = c.phase === 'finished',
     ready = c.phase === 'ready'
+  const trip = running ? c.trip : undefined
+  const left = tripLeft(c, time())
+  const paused = c.phase === 'paused' && !c.rest
   const prompt = v.level === 'recovery' || v.level === 'reminder'
   const expanded = open || capture
   const desc = done ? 'Review' : ready ? 'Start' : running ? 'Pause' : 'Resume'
@@ -106,24 +110,38 @@ export function Bar() {
         </div>
 
         <button
-          title={!expanded ? c.title : undefined}
+          title={!expanded ? c.trip?.goal || c.title : undefined}
           className="bar-title"
           onClick={() => win(expanded ? 'collapse' : 'expand')}
           disabled={capture}
         >
           <span className="ellipsis">
-            {expanded ? 'Attune' : prompt ? 'Back to task' : c.rest ? 'Break' : c.title || c.mode}
+            {expanded
+              ? 'Attune'
+              : trip
+                ? left
+                  ? trip.goal
+                  : 'Back to task?'
+                : prompt
+                  ? 'Back to task'
+                  : c.rest
+                    ? 'Break'
+                    : c.title || c.mode}
           </span>
           <small>
-            {done
-              ? formatTime(c.elapsed / 1000)
-              : !expanded || prompt || capture
-                ? display
-                : v.on
-                  ? v.titles
-                    ? 'App + title'
-                    : 'App only'
-                  : label}
+            {trip
+              ? expanded
+                ? 'Focus · ' + display
+                : 'Side trip · ' + formatTime(left)
+              : done
+                ? formatTime(c.elapsed / 1000)
+                : !expanded || prompt || capture
+                  ? display
+                  : v.on
+                    ? v.titles
+                      ? 'App + title'
+                      : 'App only'
+                    : label}
           </small>
         </button>
         {v.on ? (
@@ -183,14 +201,41 @@ export function Bar() {
             <Capture />
           ) : done ? (
             <Review key={c.id} />
+          ) : trip ? (
+            <div className="bar-details trip">
+              <div className="task-name ellipsis" title={trip.goal}>
+                {trip.goal}
+              </div>
+              <div className="row">
+                <span className="accent">{left ? 'Side trip' : 'Time’s up'}</span>
+                <div className="medium-time">{formatTime(left)}</div>
+              </div>
+              <SessionNote key={trip.id} />
+              <TripActions trip={trip} />
+              <small className="ellipsis" title={c.title}>
+                {c.title || 'Open focus'}
+              </small>
+            </div>
           ) : prompt ? (
             <Recovery />
           ) : (
             <div className="bar-details">
-              <TaskPicker />
+              {c.trip ? (
+                <>
+                  <small className="ellipsis">
+                    {c.title || 'Open focus'} · Side trip · {formatTime(left)}
+                  </small>
+                  <div className="task-name ellipsis" title={c.trip.goal}>
+                    {c.trip.goal}
+                  </div>
+                </>
+              ) : (
+                <TaskPicker />
+              )}
               <Duration>
                 <div className="medium-time">{display}</div>
               </Duration>
+              {paused && <SessionNote key={c.id + c.elapsed} />}
               <div className="row">
                 <button className="primary" onClick={primary}>
                   {running ? <Pause /> : <Play />}
@@ -202,7 +247,11 @@ export function Bar() {
                   </button>
                 )}
                 {!ready && c.target > 0 && (
-                  <button className="plain" onClick={() => timer('extend')}>
+                  <button
+                    className="plain"
+                    title={c.rest ? 'Extend break' : 'Extend focus'}
+                    onClick={() => timer('extend')}
+                  >
                     +5 min
                   </button>
                 )}
@@ -212,17 +261,20 @@ export function Bar() {
                   </button>
                 )}
               </div>
-              <div className="row between bar-options">
-                {ready ? <ModePicker /> : <SoundPicker />}
-                {ready ? (
-                  <WorkPicker />
-                ) : running && !c.rest ? (
-                  <button className="plain" onClick={() => monitor('lost')}>
-                    <Route />
-                    Off track
-                  </button>
-                ) : null}
-              </div>
+              {!paused && (
+                <div className="row between bar-options">
+                  {ready ? <ModePicker /> : <SoundPicker />}
+                  {ready ? <ProfilePicker /> : running && !c.rest && <StartTrip />}
+                  {ready ? (
+                    <WorkPicker />
+                  ) : running && !c.rest ? (
+                    <button className="plain" onClick={() => monitor('lost')}>
+                      <Route />
+                      Off track
+                    </button>
+                  ) : null}
+                </div>
+              )}
             </div>
           )}
         </div>

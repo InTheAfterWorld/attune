@@ -10,6 +10,7 @@ import {
   powerMonitor,
   screen,
   session,
+  shell,
   Tray
 } from 'electron'
 import { extname, join } from 'node:path'
@@ -24,7 +25,7 @@ import {
   type Snapshot,
   type WindowAction
 } from '../shared/model'
-import { pause, settle } from '../domain/clock'
+import { pause, settle, tripLeft, resumeLink } from '../domain/clock'
 import { ContextEngine } from '../domain/context'
 import { Store, update } from './store'
 import { observeWindow } from './foreground'
@@ -274,12 +275,24 @@ function menu() {
     ])
   )
 }
+function pauseAndNote() {
+  const c = data.clock
+  if (c.rest || captureRestore || (c.phase !== 'running' && c.phase !== 'paused')) return
+  if (c.phase === 'running') runTimer('pause')
+  if (data.clock.phase !== 'paused') return
+  sizeBar(true)
+  bar.show()
+  bar.focus()
+  publish()
+  notice(bar, 'pauseNote')
+}
 function shortcuts() {
   globalShortcut.unregisterAll()
   errors = errors.filter((e) => !e.startsWith('Shortcut'))
   if (testing) return
   for (const [shortcut, fn] of [
     [data.prefs.captureKey, capture],
+    [data.prefs.pauseKey, pauseAndNote],
     [data.prefs.barKey, toggleBar]
   ] as const)
     if (shortcut !== 'Off' && !globalShortcut.register(shortcut, fn))
@@ -311,7 +324,16 @@ function checkpoint() {
 }
 function deadline() {
   const c = data.clock
-  if (!c.target || c.phase !== 'running' || now() - c.since + c.elapsed < c.target) return
+  if (c.phase !== 'running') return
+  if (!c.target || now() - c.since + c.elapsed < c.target) {
+    if (c.trip && !c.trip.due && tripLeft(c, now()) === 0) {
+      c.trip.due = true
+      if (bar.isVisible() && !expanded) sizeBar(true)
+      if (!bar.isVisible() && !main.isFocused()) notify('Side trip time is up')
+      publish()
+    }
+    return
+  }
   const wasBreak = data.clock.rest
   const next = { ...data, clock: structuredClone(data.clock), sessions: [...data.sessions] }
   if (!settle(next, now())) return
@@ -319,14 +341,20 @@ function deadline() {
   checkpoint()
   afterTimer()
   if (data.prefs.sound) notice(main, 'chime')
+  notify(wasBreak ? 'Break complete' : 'Session complete')
+}
+function notify(body: string) {
   if (data.prefs.notify && !testing && Notification.isSupported()) {
     const n = new Notification({
       title: 'Attune',
-      body: wasBreak ? 'Break complete' : 'Session complete',
+      body,
       silent: true,
       icon
     })
-    n.on('click', showMain)
+    n.on('click', () => {
+      showMain()
+      notice(main, main.isFullScreen() ? 'immersive' : 'focus')
+    })
     n.show()
   }
 }
@@ -338,9 +366,23 @@ function apply(a: Command) {
     return
   }
   deadline()
+  if (a.type === 'remember') {
+    const { clock, prefs } = data
+    const v = engine.view
+    if (!allowed() || !v.on || !v.seconds || v.app !== a.app || !clock.taskId || clock.id !== a.id)
+      throw Error('Activity changed.')
+    const rules = [
+      ...prefs.rules,
+      { id: crypto.randomUUID(), field: 'App', kind: 'Relevant', match: v.app, taskId: clock.taskId }
+    ]
+    const change = commandSchema.safeParse({ type: 'prefs', patch: { rules } })
+    if (!change.success) throw Error('Could not add this rule.')
+    engine.respond('correct', now(), clock)
+    a = change.data
+  }
   if (a.type === 'monitor') {
     if (a.action === 'allow' || a.action === 'titles') startReader(a.action === 'titles')
-    else if (data.clock.phase === 'running' && !data.clock.rest && a.action !== 'stop') {
+    else if (data.clock.phase === 'running' && !data.clock.rest && !data.clock.trip && a.action !== 'stop') {
       engine.respond(a.action, now(), data.clock)
       if (a.action === 'lost' && bar.isVisible() && !expanded) {
         reminderOpenedBar = true
@@ -357,7 +399,8 @@ function apply(a: Command) {
   const next = update(prev, a, now())
   if (
     (a.type === 'timer' && ['pause', 'finish', 'discard', 'restart'].includes(a.action)) ||
-    (a.type === 'prefs' && (a.patch.exclusions !== undefined || a.patch.rules !== undefined))
+    (a.type === 'prefs' &&
+      (a.patch.exclusions !== undefined || a.patch.rules !== undefined || a.patch.starterRules !== undefined))
   )
     stop()
   try {
@@ -367,10 +410,16 @@ function apply(a: Command) {
     throw Error('Could not save changes. Check disk space.')
   }
   data = next
+  if (a.type === 'trip' || a.type === 'returnTrip') {
+    engine.changeIntention()
+    closeReminder()
+  }
   if (a.type === 'audio' && a.playing !== undefined) playing = a.playing
   if (
     a.type === 'prefs' &&
-    (prev.prefs.barKey !== data.prefs.barKey || prev.prefs.captureKey !== data.prefs.captureKey)
+    (prev.prefs.pauseKey !== data.prefs.pauseKey ||
+      prev.prefs.barKey !== data.prefs.barKey ||
+      prev.prefs.captureKey !== data.prefs.captureKey)
   )
     shortcuts()
   if (a.type === 'timer' || a.type === 'review') afterTimer()
@@ -570,6 +619,13 @@ async function boot() {
     if (w === bar && (a.type === 'prefs' || (a.type === 'monitor' && ['allow', 'titles'].includes(a.action))))
       throw Error('Use the main window.')
     if (a.type === 'window') return windowAction(w, a.action)
+    if (a.type === 'openBookmark') {
+      const c = data.clock
+      const entry = c.entries?.find((e) => e.kind === 'Pause' && e.at === a.at)
+      const link = entry && resumeLink(entry.text)
+      if (!link || c.id !== a.id || c.phase !== 'paused') throw Error('Link unavailable.')
+      return shell.openExternal(link)
+    }
     apply(a)
   })
   if (!testing) {

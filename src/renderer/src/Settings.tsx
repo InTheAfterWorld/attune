@@ -25,7 +25,7 @@ export function Row({ label, children }: { label: string; children: ReactNode })
   )
 }
 function Rules() {
-  const { prefs: p, available, detection: d } = useData()
+  const { prefs: p, available, detection: d, tasks } = useData()
   const [field, change] = useState<Rule['field']>('App')
   const [kind, setKind] = useState<Rule['kind']>('Unrelated')
   return (
@@ -46,6 +46,17 @@ function Rules() {
         </Row>
       )}
       <p>Enable detection in Focus during a session. Changing rules or exclusions stops active detection.</p>
+      <Row label="Starter rules">
+        <Switch
+          label="Starter rules"
+          on={p.starterRules}
+          change={(starterRules) => prefs({ starterRules })}
+        />
+      </Row>
+      <p>
+        Match editors and readers by profile. Netflix, DisneyPlus and PrimeVideo can prompt after a minute.
+        Browsers stay unclassified.
+      </p>
       <h3>Local rules</h3>
       <p>
         Matches part of an app name or title. Title rules take priority. Entertainment can prompt during
@@ -82,7 +93,10 @@ function Rules() {
       {p.rules.map((r) => (
         <div className="setting row" key={r.id}>
           <small>{r.field}</small>
-          <span className="grow ellipsis">{r.match}</span>
+          <span className="grow ellipsis">
+            {r.match}
+            {r.taskId && ' · ' + tasks.find((t) => t.id === r.taskId)?.title}
+          </span>
           <span>{r.kind}</span>
           <Icon label="Remove rule" onClick={() => prefs({ rules: p.rules.filter((t) => r.id !== t.id) })}>
             <X />
@@ -117,7 +131,7 @@ export function Settings() {
       </Row>
     )
   }
-  function shortcut(key: 'barKey' | 'captureKey', label: string, options: string[]) {
+  function shortcut(key: 'barKey' | 'captureKey' | 'pauseKey', label: string, options: string[]) {
     return (
       <Row label={label}>
         <select aria-label={label} value={p[key]} onChange={(e) => prefs({ [key]: e.target.value })}>
@@ -213,6 +227,7 @@ export function Settings() {
         )}
         {tab === 'Shortcuts' && (
           <>
+            {shortcut('pauseKey', 'Pause and take a note', ['Ctrl+Alt+Space', 'Ctrl+Shift+Y', 'Off'])}
             {shortcut('barKey', 'Toggle Attune Bar', ['Ctrl+Shift+B', 'Ctrl+Alt+B', 'Off'])}
             {shortcut('captureKey', 'Quick capture', [
               'Ctrl+Shift+Space',

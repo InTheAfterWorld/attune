@@ -61,6 +61,8 @@ const prefsSchema = z.strictObject({
   master: z.number().min(0).max(1),
   fade: z.boolean(),
   linkAudio: z.boolean(),
+  pauseKey: z.enum(['Ctrl+Alt+Space', 'Ctrl+Shift+Y', 'Off']),
+  starterRules: z.boolean(),
   captureKey: z.enum(['Ctrl+Shift+Space', 'Ctrl+Shift+J', 'Ctrl+Alt+P', 'Off']),
   barKey: z.enum(['Ctrl+Shift+B', 'Ctrl+Alt+B', 'Off']),
   exclusions: z.string().max(1200),
@@ -68,6 +70,7 @@ const prefsSchema = z.strictObject({
     .array(
       z.strictObject({
         id,
+        taskId: id.optional(),
         field: z.enum(['App', 'Title']),
         match: title,
         kind: z.enum(['Relevant', 'Unrelated', 'Learning', 'Entertainment'])
@@ -93,7 +96,19 @@ export interface Stats {
   distracted: number
   recoveries: number[]
 }
+export type Entry =
+  | { kind: 'Pause'; at: number; text: string }
+  | { kind: 'Side trip'; at: number; text: string; duration: number; result: string }
+export interface Profile {
+  name: string
+  mode: Mode
+  minutes: number
+  work: Work
+  rest: number
+  mix: Mix
+}
 export interface Session extends Selection {
+  entries?: Entry[]
   id: string
   title: string
   start: number
@@ -106,6 +121,9 @@ export interface Session extends Selection {
   completed: boolean
 }
 export interface Clock extends Selection {
+  profile?: string
+  entries?: Entry[]
+  trip?: { id: string; goal: string; at: number; until: number; due?: boolean; result?: string }
   id: string
   title: string
   phase: 'ready' | 'running' | 'paused' | 'finished'
@@ -148,6 +166,7 @@ export interface Data {
   prefs: Prefs
   clock: Clock
   mix: Mix
+  profiles: Profile[]
   presets: { name: string; mix: Mix }[]
 }
 export interface Snapshot extends Data {
@@ -190,9 +209,21 @@ export const commandSchema = z.discriminatedUnion('type', [
     change: z.union([z.strictObject({ title }), z.strictObject({ done: z.boolean() }), z.null()])
   }),
   z.strictObject({ type: z.literal('move'), id, before: id }),
-  z.strictObject({ type: z.literal('delete'), kind: z.enum(['task', 'block', 'thought', 'preset']), id }),
+  z.strictObject({
+    type: z.literal('delete'),
+    kind: z.enum(['task', 'block', 'thought', 'preset', 'profile']),
+    id
+  }),
   z.strictObject({ type: z.literal('block'), block: blockSchema }),
   z.strictObject({ type: z.literal('capture'), text: note.min(1) }),
+  z.strictObject({ type: z.literal('bookmark'), id, at: epoch, text: note }),
+  z.strictObject({ type: z.literal('openBookmark'), id, at: epoch }),
+  z.strictObject({ type: z.literal('trip'), id, goal: title }),
+  z.strictObject({ type: z.literal('extendTrip'), id }),
+  z.strictObject({ type: z.literal('tripNote'), id, result: note }),
+  z.strictObject({ type: z.literal('returnTrip'), id, result: note.optional() }),
+  z.strictObject({ type: z.literal('profile'), name: title.max(32) }),
+  z.strictObject({ type: z.literal('saveProfile'), name: title.max(32), rest: minutes }),
   z.strictObject({
     type: z.literal('select'),
     mode: z.enum(modes).optional(),
@@ -214,6 +245,7 @@ export const commandSchema = z.discriminatedUnion('type', [
     next: note,
     takeBreak: z.boolean().optional()
   }),
+  z.strictObject({ type: z.literal('remember'), id, app: title }),
   z.strictObject({
     type: z.literal('monitor'),
     action: z.enum(['allow', 'titles', 'stop', 'correct', 'snooze', 'lost', 'return'])
@@ -227,7 +259,7 @@ export const commandSchema = z.discriminatedUnion('type', [
 ])
 export type Command = z.infer<typeof commandSchema>
 export type WindowAction = z.infer<typeof windowAction>
-export type Notice = 'capture' | 'chime' | 'focus' | 'immersive' | 'closeCapture'
+export type Notice = 'pauseNote' | 'capture' | 'chime' | 'focus' | 'immersive' | 'closeCapture'
 export interface Bridge {
   send: (cmd: Command) => Promise<void>
   read: () => Promise<Snapshot>
@@ -256,6 +288,8 @@ export function defaults(): Data {
       master: 0.65,
       fade: true,
       linkAudio: false,
+      pauseKey: 'Ctrl+Alt+Space',
+      starterRules: true,
       captureKey: 'Ctrl+Shift+Space',
       barKey: 'Ctrl+Shift+B',
       exclusions: '1Password, KeePass, Bitwarden, Dashlane, LastPass',
@@ -265,6 +299,7 @@ export function defaults(): Data {
     blocks: [],
     thoughts: [],
     sessions: [],
+    profiles: [],
     presets: [],
     clock: {
       id: 'initial',
@@ -295,6 +330,20 @@ export function defaults(): Data {
       'Brown Noise': 0
     }
   }
+}
+function solo(track: Track): Mix {
+  return Object.fromEntries(tracks.map((t) => [t, t === track ? 0.5 : 0])) as Mix
+}
+export const starterProfiles: Profile[] = [
+  { name: 'Coding', mode: 'Deep Work', minutes: 50, work: 'Digital', rest: 10, mix: solo('Brown Noise') },
+  { name: 'Reading', mode: 'Countdown', minutes: 30, work: 'Reading', rest: 5, mix: solo('Forest') },
+  { name: 'Writing', mode: 'Pomodoro', minutes: 25, work: 'Digital', rest: 5, mix: solo('Rain') }
+]
+export function restMinutes(d: Data) {
+  const c = d.clock
+  if (c.phase === 'finished' && c.mode === 'Pomodoro' && c.cycle === 0 && c.elapsed === c.target)
+    return d.prefs.longRest
+  return [...starterProfiles, ...d.profiles].find((p) => p.name === c.profile)?.rest ?? d.prefs.rest
 }
 export const emptyStats = (): Stats => ({ apps: {}, detours: 0, distracted: 0, recoveries: [] })
 export const off = (): Detection => ({

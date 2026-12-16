@@ -12,9 +12,11 @@ import {
   ArrowUpRight,
   Route
 } from 'lucide-react'
+import { StartTrip, SessionNote, TripActions, ProfilePicker } from './Continuity'
+import { tripLeft, formatTime } from '../../domain/clock'
 import { modes } from '../../shared/model'
 
-import { useData, useUI, useTime, timer, monitor, win, navigate, primary, choose } from './state'
+import { useData, useUI, useTime, time, timer, monitor, win, navigate, primary, choose } from './state'
 import { Pop, Seg, Icon } from './ui'
 import { Landscape } from './Landscape'
 
@@ -41,7 +43,11 @@ export function Controls() {
       </button>
       {!ready &&
         (c.target ? (
-          <button className="round extra" onClick={() => timer('extend')}>
+          <button
+            className="round extra"
+            title={c.rest ? 'Extend break' : 'Extend focus'}
+            onClick={() => timer('extend')}
+          >
             +5 min
           </button>
         ) : (
@@ -55,17 +61,28 @@ export function Controls() {
 
 function Dial() {
   const { clock: c, prefs } = useData()
-  const { display, seconds } = useTime()
-  const left = c.target ? (seconds * 1000) / c.target : (seconds % 60) / 60
-  const phase = c.recovered
-    ? 'Recovered'
-    : c.rest
-      ? 'Break'
-      : c.phase === 'paused'
-        ? 'Paused'
-        : c.phase === 'ready'
-          ? 'Focus'
-          : 'Focusing'
+  const focus = useTime()
+  const trip = c.phase === 'running' ? c.trip : undefined
+  const seconds = trip ? tripLeft(c, time()) : focus.seconds
+  const display = trip ? formatTime(seconds) : focus.display
+  const left = trip
+    ? (seconds * 1000) / (Math.min(c.target || trip.until, trip.until) - trip.at)
+    : c.target
+      ? (seconds * 1000) / c.target
+      : (seconds % 60) / 60
+  const phase = trip
+    ? seconds
+      ? 'Side trip'
+      : 'Time’s up'
+    : c.recovered
+      ? 'Recovered'
+      : c.rest
+        ? 'Break'
+        : c.phase === 'paused'
+          ? 'Paused'
+          : c.phase === 'ready'
+            ? 'Focus'
+            : 'Focusing'
   return (
     <div className={'dial ' + (c.phase === 'paused' ? 'paused' : '')}>
       <svg className="ticks" viewBox="0 0 400 400" role="presentation">
@@ -98,7 +115,11 @@ function Dial() {
         </span>
       </Duration>
       <div className="dial-detail">
-        {c.mode === 'Pomodoro' && !c.rest ? (
+        {c.trip && !trip ? (
+          <small>Side trip · {formatTime(tripLeft(c, time()))}</small>
+        ) : trip ? (
+          <small>Focus · {focus.display}</small>
+        ) : c.mode === 'Pomodoro' && !c.rest ? (
           <div className="cycles" aria-label={'Interval ' + (c.cycle + 1) + ' of ' + prefs.cycles}>
             {Array.from({ length: prefs.cycles }, (_, i) => (
               <i key={i} className={i <= c.cycle ? 'filled' : ''} />
@@ -214,33 +235,57 @@ function RecoveryPanel() {
   )
 }
 export function Focus() {
-  const { clock: c, detection: v, prefs: p } = useData()
+  const { clock: c, detection: v, prefs: p, tasks } = useData()
   const immersive = useUI((s) => s.immersive)
   const ready = c.phase === 'ready'
+  const trip = c.phase === 'running' ? c.trip : undefined
+  const latest = c.entries?.at(-1)
+  const cue =
+    (latest?.kind === 'Pause' ? latest.text : latest?.result) || tasks.find((t) => t.id === c.taskId)?.next
+  const paused = !c.rest && c.phase === 'paused'
   const prompt = v.level === 'reminder' || v.level === 'recovery'
   return (
     <section className={'focus-screen ' + (immersive ? 'immersive' : '')}>
       {p.landscape && <Landscape />}
-      <div className="focus-content">
+      <div className={'focus-content' + (trip || paused ? ' noted' : '')}>
         {c.phase === 'finished' ? (
           <Review key={c.id} />
         ) : (
           <>
-            {!immersive && (
-              <div className="focus-modes">
-                {ready ? (
-                  <Seg options={modes} value={c.mode} change={choose} />
-                ) : (
-                  <div className="row small muted">
-                    <Timer />
-                    {c.mode === 'Stopwatch' && c.target && !c.rest ? 'Countdown' : c.mode}
-                  </div>
-                )}
+            {c.trip ? (
+              <div title={c.title} className="parent-task ellipsis">
+                {c.title || 'Open focus'}
               </div>
+            ) : (
+              !immersive &&
+              !paused &&
+              !prompt && (
+                <div className="focus-modes">
+                  {ready ? (
+                    <Seg options={modes} value={c.mode} change={choose} />
+                  ) : cue && !c.rest ? (
+                    <span className="ellipsis muted" title={cue}>
+                      {cue}
+                    </span>
+                  ) : (
+                    <div className="row small muted">
+                      <Timer />
+                      {c.mode === 'Stopwatch' && c.target && !c.rest ? 'Countdown' : c.mode}
+                    </div>
+                  )}
+                </div>
+              )
             )}
-            <TaskPicker />
+            {c.trip ? (
+              <div className="task-name ellipsis" title={c.trip.goal}>
+                {c.trip.goal}
+              </div>
+            ) : (
+              <TaskPicker />
+            )}
             {prompt ? <RecoveryPanel /> : <Dial />}
-            <Controls />
+            {(paused || trip) && <SessionNote key={trip?.id ?? c.id + c.elapsed} />}
+            {trip ? <TripActions trip={trip} /> : <Controls />}
             {c.recovered && (
               <button className="plain" onClick={() => timer('discard')}>
                 <RotateCcw />
@@ -253,13 +298,19 @@ export function Focus() {
       <footer className="focus-footer row between">
         <div className="row">
           {!immersive && <SoundPicker />}
-          {c.phase === 'running' && !c.rest && !prompt ? (
-            <button className="plain" onClick={() => monitor('lost')}>
-              <Route />
-              Off track
-            </button>
+          {c.phase === 'running' && !c.rest && !prompt && !trip ? (
+            <>
+              <StartTrip />
+              <button className="plain" onClick={() => monitor('lost')}>
+                <Route />
+                Off track
+              </button>
+            </>
           ) : ready && !immersive ? (
-            <WorkPicker />
+            <>
+              <WorkPicker />
+              <ProfilePicker />
+            </>
           ) : null}
         </div>
         <div className="row">

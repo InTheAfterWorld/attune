@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { drizzle } from 'drizzle-orm/node-sqlite'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { eq, sql } from 'drizzle-orm'
-import { defaults, type Data, type Command, duration } from '../shared/model'
+import { defaults, type Data, type Command, duration, starterProfiles } from '../shared/model'
 import { pause, ready, control } from '../domain/clock'
 
 const records = sqliteTable('records', { key: text().primaryKey(), body: text({ mode: 'json' }).notNull() })
@@ -21,6 +21,7 @@ export class Store {
   }
   load() {
     const d = defaults()
+    const standard = d.prefs
     const rows = this.db
       .select()
       .from(records)
@@ -31,13 +32,14 @@ export class Store {
       if (key === 'state') Object.assign(d, row.body)
       else for (const list of collections) if (list === key) (d[list] as unknown[]).push(row.body)
     }
+    d.prefs = { ...standard, ...d.prefs }
     d.sessions.sort((a, b) => b.start - a.start)
     d.thoughts.sort((a, b) => b.at - a.at)
     if (d.clock.phase === 'paused') d.clock.recovered = true
     return d
   }
   save(d: Data, prev?: Data, now = Date.now()) {
-    const { clock, prefs, mix, presets } = d
+    const { clock, prefs, mix, presets, profiles } = d
     const saved = structuredClone(clock)
     pause(saved, now)
     this.db.transaction((tx) => {
@@ -47,7 +49,7 @@ export class Store {
           .onConflictDoUpdate({ target: records.key, set: { body } })
           .run()
       }
-      put('state', { clock: saved, prefs, mix, presets, barPosition: d.barPosition })
+      put('state', { clock: saved, prefs, mix, presets, profiles, barPosition: d.barPosition })
       for (const name of collections) {
         if (d[name] === prev?.[name]) continue
         const old = new Map(prev?.[name].map((item) => [item.id, item] as const))
@@ -89,7 +91,7 @@ export function update(before: Data, a: Command, now: number): Data {
       const original = duration(d.clock.mode, d.prefs)
       d.prefs = { ...d.prefs, ...a.patch }
       if (d.clock.cycle >= d.prefs.cycles) d.clock.cycle = 0
-      if (duration(d.clock.mode, d.prefs) !== original) {
+      if (!d.clock.profile && duration(d.clock.mode, d.prefs) !== original) {
         d.clock.minutes = duration(d.clock.mode, d.prefs)
         if (d.clock.phase === 'ready') ready(d)
       }
@@ -146,22 +148,63 @@ export function update(before: Data, a: Command, now: number): Data {
         if (d.clock.taskId === a.id && ['paused', 'running'].includes(d.clock.phase))
           throw Error('Finish the active task first.')
         d.tasks = d.tasks.filter((t) => t.id !== a.id)
+        d.prefs = { ...d.prefs, rules: d.prefs.rules.filter((r) => r.taskId !== a.id) }
         d.blocks = d.blocks.filter((b) => b.taskId !== a.id)
         d.sessions = d.sessions.map((s) =>
-          s.taskId === a.id ? { ...s, taskId: null, title: '', next: '' } : s
+          s.taskId === a.id
+            ? { ...s, taskId: null, title: '', next: '', entries: undefined }
+            : s
         )
         if (d.clock.taskId === a.id) ready(d)
       }
       if (a.kind === 'block') d.blocks = d.blocks.filter((b) => b.id !== a.id)
       if (a.kind === 'thought') d.thoughts = d.thoughts.filter((t) => t.id !== a.id)
+      if (a.kind === 'profile') {
+        if (d.clock.phase !== 'ready') throw Error('Finish the current session first.')
+        d.profiles = d.profiles.filter((t) => t.name !== a.id)
+        if (d.clock.profile === a.id) delete d.clock.profile
+      }
       if (a.kind === 'preset') d.presets = d.presets.filter((t) => t.name !== a.id)
       break
     case 'capture':
       d.thoughts = [{ id: crypto.randomUUID(), text: a.text, at: now }, ...d.thoughts]
       break
+    case 'profile':
+    case 'saveProfile': {
+      const c = d.clock
+      if (c.phase !== 'ready') throw Error('Finish the current session first.')
+      const profile = [...starterProfiles, ...d.profiles].find(
+        (p) => p.name.toLowerCase() === a.name.toLowerCase()
+      )
+      if (a.type === 'saveProfile') {
+        if (profile) throw Error('Choose a different profile name.')
+        d.profiles = [
+          ...d.profiles,
+          { name: a.name, mode: c.mode, work: c.work, minutes: c.minutes, rest: a.rest, mix: d.mix }
+        ]
+        c.profile = a.name
+      } else {
+        if (!profile) throw Error('Profile unavailable.')
+        const { name, mode, work, minutes, mix } = profile
+        control(d, { type: 'select', mode, work, minutes }, now)
+        d.mix = mix
+        c.profile = name
+      }
+      break
+    }
     case 'audio':
-      if (a.mix) d.mix = a.mix
+      if (a.mix) {
+        d.mix = a.mix
+        if (d.clock.phase === 'ready') delete d.clock.profile
+      }
       if (a.save) d.presets = [...d.presets.filter((t) => t.name !== a.save), { name: a.save, mix: d.mix }]
+      break
+    case 'bookmark':
+    case 'trip':
+    case 'returnTrip':
+    case 'tripNote':
+    case 'extendTrip':
+      control(d, a, now)
       break
     case 'timer':
     case 'select':
