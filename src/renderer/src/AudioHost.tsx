@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { tracks, type Track, type Snapshot } from '../../shared/model'
+import { tracks, type Track } from '../../shared/model'
 import { useData, state, toast, send } from './state'
 
 // Synthesize finite stereo loops on demand. Align envelopes at both ends.
@@ -105,10 +105,16 @@ function texture(ctx: AudioContext, name: Track) {
 let ctx: AudioContext | undefined
 const nodes = new Map<Track, { gain: GainNode; src: AudioBufferSourceNode }>()
 const audio = () => (ctx ??= new AudioContext())
-async function renderAudio({ playing, mix, prefs }: Snapshot) {
-  if (!playing && !ctx) return
+let chimes = 0
+function suspendIfIdle() {
+  if (!nodes.size && !chimes && ctx?.state === 'running')
+    ctx.suspend().catch(() => toast('Audio device unavailable.'))
+}
+async function renderAudio() {
+  if (!state().playing && !ctx) return
   const a = audio()
-  if (playing) await a.resume()
+  if (state().playing) await a.resume()
+  const { playing, mix, prefs } = state()
   for (const name of tracks) {
     const level = playing ? mix[name] * prefs.master : 0
     if (!nodes.has(name) && level > 0) {
@@ -135,7 +141,12 @@ async function chime() {
     g.gain.value = 0
     g.gain.linearRampToValueAtTime(0.1 * state().prefs.master, a.currentTime + 0.03)
     g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 1.45)
+    o.onended = () => {
+      chimes--
+      suspendIfIdle()
+    }
     o.start()
+    chimes++
     o.stop(a.currentTime + 1.5)
   }
 }
@@ -143,18 +154,19 @@ export function AudioHost() {
   const d = useData()
   const key = JSON.stringify([d.playing, d.mix, d.prefs.master, d.prefs.fade])
   useEffect(() => {
-    renderAudio(state()).catch(() => {
+    renderAudio().catch(() => {
       send({ type: 'audio', playing: false })
       toast('Audio device unavailable.')
     })
     const stop = setTimeout(() => {
       for (const [name, node] of nodes)
-        if (!state().playing || !state().mix[name]) {
+        if (!state().playing || !state().mix[name] || !state().prefs.master) {
           node.src.stop()
           node.src.disconnect()
           node.gain.disconnect()
           nodes.delete(name)
         }
+      suspendIfIdle()
     }, 1300)
     return () => clearTimeout(stop)
   }, [key])

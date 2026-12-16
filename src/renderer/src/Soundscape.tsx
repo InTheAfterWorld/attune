@@ -104,13 +104,14 @@ export function Soundscape() {
                   presets.map((t) => (
                     <div className="row" key={t.name}>
                       <button
-                        className="menu-item ellipsis"
+                        className="menu-item"
+                        title={t.name}
                         onClick={() => {
                           send({ type: 'audio', mix: t.mix, playing: true })
                           close()
                         }}
                       >
-                        {t.name}
+                        <span className="ellipsis">{t.name}</span>
                         {named === t && <Check />}
                       </button>
                       <Icon

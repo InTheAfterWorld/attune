@@ -68,3 +68,29 @@ it.each([
 ])('blocks malformed IPC request %j', (cmd) => {
   expect(commandSchema.safeParse(cmd).success).toBe(false)
 })
+
+it('applies a changed work preference to the next interval only', () => {
+  const d = defaults()
+  const live = update(d, { type: 'timer', id: d.clock.id, action: 'start' }, 1000)
+  const changed = update(live, { type: 'prefs', patch: { work: 41 } }, 1500)
+  expect(changed.clock.target).toBe(25 * 60000)
+  const end = update(changed, { type: 'timer', id: live.clock.id, action: 'finish' }, 2000)
+  const ready = update(end, { type: 'timer', id: live.clock.id, action: 'reset' }, 2100)
+  expect(ready.sessions[0].minutes).toBe(25)
+  expect(ready.clock.target).toBe(41 * 60000)
+})
+
+it('accepts only the first review from either window and starts the due break atomically', () => {
+  const d = defaults()
+  d.tasks = [task]
+  d.clock.cycle = d.prefs.cycles - 1
+  const live = update(d, { type: 'timer', id: d.clock.id, action: 'start', taskId: task.id }, 1000)
+  const id = live.clock.id
+  const end = update(live, { type: 'timer', id, action: 'finish' }, 1600000)
+  const review = { type: 'review', id, outcome: 'Completed', next: '', takeBreak: true } as const
+  const saved = update(end, review, 1601000)
+  expect(() => update(saved, { ...review, outcome: 'Partial', next: 'Stale' }, 1601100)).toThrow()
+  expect(saved.clock).toMatchObject({ rest: true, phase: 'running', target: d.prefs.longRest * 60000 })
+  expect(saved.sessions[0].outcome).toBe('Completed')
+  expect(saved.tasks[0].next).toBe('')
+})

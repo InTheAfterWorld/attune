@@ -176,7 +176,7 @@ export function App() {
   const { data, message } = useUI()
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (!state() || e.defaultPrevented || e.repeat) return
+      if (!state() || e.defaultPrevented || e.repeat || e.isComposing) return
       if (e.key === 'Escape' && !document.querySelector('[data-state="open"][role=dialog]')) {
         if (isBar) win(useUI.getState().capture ? 'doneCapture' : 'collapse')
         else if (useUI.getState().immersive) win('fullscreen')

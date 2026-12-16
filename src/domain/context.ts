@@ -91,7 +91,7 @@ export class ContextEngine {
   private corrected = ''
   private recovering = 0
   private manual = false
-  private levelStart = false
+  private episodeMs = 0
   private key(signal: Signal) {
     return signal.app + '\n' + (this.view.titles ? (signal.title ?? '') : '')
   }
@@ -108,7 +108,7 @@ export class ContextEngine {
     this.corrected = ''
     this.suppressedUntil = 0
     this.recovering = 0
-    this.levelStart = false
+    this.episodeMs = 0
   }
   respond(action: 'correct' | 'snooze' | 'lost' | 'return', now: number, c: Clock) {
     if (action === 'lost') {
@@ -124,14 +124,15 @@ export class ContextEngine {
     if (action === 'correct' && this.view.on && this.context) {
       this.corrected = this.context
       Object.assign(this.view, { activity: 'Active work', score: 1, reason: 'Your correction' })
-      if (this.levelStart || this.recovering) c.stats.detours = Math.max(0, c.stats.detours - 1)
+      if (this.recovering) c.stats.detours = Math.max(0, c.stats.detours - 1)
+      c.stats.distracted = Math.max(0, c.stats.distracted - this.episodeMs)
     }
     if (action === 'return' && this.recovering) c.stats.recoveries.push(now - this.recovering)
     this.recovering = 0
     this.suppressedUntil = now + (action === 'snooze' ? 300000 : 120000)
     this.view.level = 'none'
     this.since = 0
-    this.levelStart = false
+    this.episodeMs = 0
     this.view.seconds = 0
   }
   observe(s: Signal, now: number, c: Clock, p: Prefs, task?: Task) {
@@ -161,7 +162,7 @@ export class ContextEngine {
     }
     if (this.context !== key || delta > 7000 || v.activity !== this.view.activity) {
       this.since = 0
-      this.levelStart = false
+      this.episodeMs = 0
     }
     this.context = key
     this.last = now
@@ -172,24 +173,27 @@ export class ContextEngine {
     if (this.recovering && ['Active work', 'Passive learning'].includes(v.activity)) {
       c.stats.recoveries.push(now - this.recovering)
       this.recovering = 0
+      this.suppressedUntil = now + 120000
     }
     const passive = v.activity === 'Passive entertainment'
     const eligible = passive || (v.activity === 'Unrelated' && s.idle < 15)
     if (!eligible || !p.reminders || now < this.suppressedUntil) {
       this.since = 0
-      this.levelStart = false
+      this.episodeMs = 0
     } else {
-      if (this.since) c.stats.distracted += Math.max(0, delta)
       this.since ||= now
       v.seconds = Math.floor((now - this.since) / 1000)
       if (v.seconds >= (passive ? 30 : 15)) v.level = 'hint'
       if (v.seconds >= (passive ? 60 : 30)) {
         v.level = passive && v.seconds > 120 ? 'none' : 'reminder'
-        if (!this.levelStart) {
+        if (!this.recovering) {
           c.stats.detours++
           this.recovering = now
-          this.levelStart = true
         }
+        // Count only sustained evidence, including the initial quiet period.
+        const duration = now - this.since
+        c.stats.distracted += duration - this.episodeMs
+        this.episodeMs = duration
       }
       if (!passive && v.seconds >= 60) v.level = 'recovery'
     }

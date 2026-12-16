@@ -25,7 +25,8 @@ export function Insights() {
   const apps = new Map<string, number>()
   for (const r of attributed)
     for (const [name, ms] of Object.entries(r.stats.apps)) apps.set(name, (apps.get(name) || 0) + ms)
-  const points = (week ? days : [day]).map((d) =>
+  const timelineDays = week ? days : [new Date(start)]
+  const points = timelineDays.map((d) =>
     sessions.flatMap((s) =>
       overlapSpans(s, +d, +addDays(d, 1)).map((p) => ({ ...p, title: s.title || s.mode }))
     )
@@ -98,7 +99,7 @@ export function Insights() {
             <section>
               <h3>Timeline</h3>
               <div className="timeline">
-                {(week ? days : [day]).map((d, i) => (
+                {timelineDays.map((d, i) => (
                   <div className="time-row row" key={+d}>
                     <small>{format(d, 'EEE')}</small>
                     <div className="line">

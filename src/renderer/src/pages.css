@@ -289,6 +289,7 @@
   background: var(--hover);
 }
 .event {
+  container-type: inline-size;
   position: absolute;
   display: flex;
   flex-direction: column;
@@ -312,6 +313,11 @@
   font-size: 11px;
   white-space: nowrap;
   color: var(--dim);
+}
+@container (width < 74px) {
+  .event small {
+    display: none;
+  }
 }
 .event:hover {
   filter: brightness(1.1);
@@ -374,6 +380,7 @@
   position: relative;
   isolation: isolate;
   height: clamp(216px, 33vh, 370px);
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   place-items: center;
 }

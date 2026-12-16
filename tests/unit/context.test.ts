@@ -105,6 +105,20 @@ describe('synthetic activity only', () => {
     e.respond('correct', 35000, c)
     expect(c.stats.detours).toBe(0)
     expect(c.stats.apps.Player).toBe(30000)
+    expect(c.stats.distracted).toBe(0)
+  })
+  it('ignores brief switches and applies cooldown on an observed return', () => {
+    const { run, sample, c, p, e } = scenario()
+    p.rules.push({ field: 'App', match: 'Editor', kind: 'Relevant', id: '2' })
+    run(12)
+    sample(15, 0, 'Editor')
+    expect(c.stats.distracted).toBe(0)
+    run(48, 0, 18)
+    sample(51, 0, 'Editor')
+    run(90, 0, 54)
+    expect(c.stats.detours).toBe(1)
+    expect(c.stats.recoveries).toEqual([3000])
+    expect(e.view.level).toBe('none')
   })
   it('honors snooze, manual recovery, and pause', () => {
     const { run, c, e, sample } = scenario()
@@ -119,4 +133,40 @@ describe('synthetic activity only', () => {
     sample(321)
     expect(e.view.on).toBe(false)
   })
+})
+
+it('separates app rules, task evidence and uncertain reading without storing window titles', () => {
+  const { e, c, p } = scenario('Entertainment')
+  p.rules.push({ field: 'App', match: 'Editor', kind: 'Relevant', id: '2' })
+  const task = {
+    id: 'a',
+    title: c.title,
+    priority: 0,
+    due: '',
+    completed: null,
+    estimate: 10,
+    criteria: 'Check contrast',
+    next: 'Read reference',
+    subtasks: [{ title: 'Compare weights', done: false }]
+  }
+  for (const [app, title, idle, expected] of [
+    ['Editor', 'Main.ts', 1, 'Active work'],
+    ['Browser', 'Contrast docs', 2, 'Active work'],
+    ['Browser', 'Weights tutorial', 220, 'Passive learning'],
+    ['PDF', 'Reference guide', 90, 'Passive learning'],
+    ['Player', 'Example', 240, 'Passive entertainment'],
+    ['PDF', 'Other guide', 90, 'Idle'],
+    ['Browser', 'Something else', 4, 'Unknown']
+  ] as const) {
+    expect(classify({ app, title, idle }, c, p, true, task).activity).toBe(expected)
+  }
+  e.start(true)
+  for (let i = 0; i < 80; i++) {
+    e.observe({ app: i % 2 ? 'Browser' : 'Player', title: 'Private sample', idle: 0 }, 1000 + i * 2500, c, p)
+  }
+  expect(c.stats.detours).toBe(0)
+  expect(JSON.stringify([c.stats, e.view])).not.toContain('Private sample')
+  e.clear()
+  e.observe({ app: 'Player', idle: 0 }, 220000, c, p)
+  expect(e.view.on).toBe(false)
 })

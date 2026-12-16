@@ -209,3 +209,41 @@ test('desktop layout and independent bar with isolated visual fixtures', async (
     clean(dir)
   }
 })
+
+test('daily timeline clips at local midnight and excludes the next day', async () => {
+  const dir = profile()
+  const db = new Store(join(dir, 'attune.sqlite'))
+  const d = defaults()
+  const midnight = new Date().setHours(0, 0, 0, 0)
+  const tomorrow = +addDays(midnight, 1)
+  for (const start of [midnight - 1800000, tomorrow]) {
+    d.sessions.push({
+      id: String(start),
+      title: 'Reading',
+      mode: 'Countdown',
+      work: 'Digital',
+      taskId: null,
+      start,
+      end: start + 3600000,
+      elapsed: 3600000,
+      minutes: 60,
+      completed: true,
+      spans: [{ start, duration: 3600000 }],
+      stats: emptyStats()
+    })
+  }
+  db.save(d)
+  db.close()
+  const { app, p } = await launch(dir)
+  try {
+    await click(p, 'Insights')
+    await click(p, 'Day')
+    await expect(p.locator('.metrics')).toContainText('30m')
+    expect(
+      await p.locator('.line i').evaluateAll((marks) => marks.map((m) => m.getAttribute('title')))
+    ).toEqual(['Reading · 00:00 · 30m'])
+  } finally {
+    await app.close()
+    clean(dir)
+  }
+})

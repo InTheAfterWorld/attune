@@ -363,13 +363,17 @@ textarea.editable:focus {
   max-height: min(380px, var(--radix-popover-content-available-height, 95vh));
   overflow: auto;
 }
+.row > .menu-item {
+  flex-shrink: 1;
+  min-width: 0;
+}
 .menu-item {
   font-size: 13px;
   font-weight: 450;
   padding: 9px 11px;
   width: 100%;
   justify-content: flex-start;
-  outline: none;
+  outline-offset: -2px;
   gap: 9px;
   cursor: pointer;
   border-radius: 6px;

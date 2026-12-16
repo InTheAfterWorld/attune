@@ -142,9 +142,7 @@ export function Detection() {
           {v.on ? (
             <>
               <strong>{v.activity}</strong>
-              <p>
-                {v.app} · {v.reason} {v.score > 0 && '· ' + Math.round(v.score * 100) + '%'}
-              </p>
+              <p>{[v.app, v.reason].filter(Boolean).join(' · ')}</p>
               <button
                 className="soft"
                 onClick={() => {

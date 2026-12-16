@@ -1,4 +1,9 @@
 import { test, expect } from '@playwright/test'
+import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { Store } from '../../src/main/store'
+import { formatTime } from '../../src/domain/clock'
+import { defaults } from '../../src/shared/model'
 import { launch, profile, clean, read, click, button } from './fixture'
 
 test('plan a task, move its block, capture a thought, review and reopen', async () => {
@@ -172,6 +177,7 @@ test('mix and save audio, use cross-window controls and set rules without activa
     await p.getByLabel('Relevance').selectOption('Learning')
     await click(p, 'Add rule')
     await expect(button(p, 'Remove rule')).toBeVisible()
+    await expect(p.getByLabel('Relevance')).toHaveValue('Learning')
     expect((await read(p)).detection.on).toBe(false)
     await click(p, 'Remove rule')
     await expect(button(p, 'Remove rule')).toHaveCount(0)
@@ -271,6 +277,9 @@ test('lock simulation and bar placement keep a session under user control', asyn
     await expect(button(p, 'Resume')).toBeVisible()
     await click(b, 'Resume')
     await click(b, 'Finish session')
+    await expect(button(b, 'Skip')).toBeVisible()
+    const elapsed = (await read(p)).sessions[0].elapsed
+    await expect(b.locator('.bar-title small')).toHaveText(formatTime(elapsed / 1000))
     await click(b, 'Skip')
     await expect(button(p, 'Start focus')).toBeVisible()
   } finally {
@@ -312,6 +321,128 @@ test('capture returns focus to a synthetic editor for all bar sizes', async () =
     }
     expect((await read(p)).thoughts).toHaveLength(3)
     await editor.evaluate((w) => w.destroy())
+  } finally {
+    await app.close()
+    clean(dir)
+  }
+})
+
+test('a detail blur and a simultaneous completion preserve both edits', async () => {
+  const dir = profile()
+  const { app, p } = await launch(dir)
+  try {
+    await click(p, 'Tasks')
+    const add = p.getByLabel('Add task')
+    await add.fill('Outline')
+    await add.press('Enter')
+    await click(p, 'Outline')
+    const subtask = p.getByLabel('Add subtask')
+    await subtask.fill('Paper')
+    await subtask.press('Enter')
+    const step = p.getByLabel('Subtask', { exact: true })
+    await step.fill('Draft')
+    await step.evaluate((el) => {
+      el.blur()
+      document.querySelector<HTMLButtonElement>('[aria-label="Paper"]')!.click()
+    })
+    await expect.poll(async () => (await read(p)).tasks[0].subtasks[0].done).toBe(true)
+    expect((await read(p)).tasks[0].subtasks[0].title).toBe('Draft')
+    const next = p.getByLabel('Next step')
+    await next.fill('Draw a map')
+    await next.evaluate((el) => {
+      el.blur()
+      document.querySelector<HTMLButtonElement>('[aria-label="Complete Outline"]')!.click()
+    })
+    await expect.poll(async () => (await read(p)).tasks[0].completed).toBeTruthy()
+    expect((await read(p)).tasks[0].next).toBe('Draw a map')
+  } finally {
+    await app.close()
+    clean(dir)
+  }
+})
+
+test('calendar focus uses the edited duration and never silently drops a completed task', async () => {
+  const dir = profile()
+  const { app, p } = await launch(dir)
+  try {
+    await click(p, 'Tasks')
+    const add = p.getByLabel('Add task')
+    await add.fill('Outline')
+    await add.press('Enter')
+    await click(p, 'Outline')
+    await click(p, 'Schedule')
+    await click(p, 'Save')
+    await p.locator('.event').first().click()
+    await p.getByRole('spinbutton').fill('42')
+    await p.getByRole('dialog').getByRole('button', { name: 'Focus' }).click()
+    await expect(button(p, 'Pause')).toBeVisible()
+    expect((await read(p)).clock.target).toBe(42 * 60000)
+    await click(p, 'Finish session')
+    await click(p, 'Completed')
+    await click(p, 'Done')
+    await click(p, 'Calendar')
+    await p.locator('.event').first().click()
+    await expect(p.getByRole('dialog').getByRole('button', { name: 'Focus' })).toBeDisabled()
+  } finally {
+    await app.close()
+    clean(dir)
+  }
+})
+
+test('retries the session record after a failed deadline transaction', async () => {
+  const dir = profile()
+  const db = new Store(join(dir, 'attune.sqlite'))
+  const d = defaults()
+  const start = Date.now() - 59000
+  Object.assign(d.clock, {
+    phase: 'paused',
+    start,
+    elapsed: 59000,
+    target: 60000,
+    spans: [{ start, duration: 59000 }]
+  })
+  db.save(d)
+  db.db.$client.exec(`CREATE TRIGGER failed_write BEFORE INSERT ON records
+    WHEN NEW.key LIKE 'sessions/%' BEGIN SELECT RAISE(ABORT, 'Simulated write failure'); END`)
+  const { app, p } = await launch(dir)
+  try {
+    await click(p, 'Resume')
+    await expect(button(p, 'Skip')).toBeVisible()
+    expect((await read(p)).errors).toContain('Unable to save. Check disk space.')
+    expect(db.load().sessions).toHaveLength(0)
+    db.db.$client.exec('DROP TRIGGER failed_write')
+    await click(p, 'Skip')
+    await expect(button(p, 'Start focus')).toBeVisible()
+    expect(db.load().sessions).toMatchObject([{ elapsed: 60000, completed: true }])
+    expect((await read(p)).errors).toEqual([])
+  } finally {
+    db.close()
+    await app.close()
+    clean(dir)
+  }
+})
+
+test('exports a JSON copy without overwriting the live database', async () => {
+  const dir = profile()
+  const { app, p } = await launch(dir)
+  try {
+    const choose = (filePath: string) =>
+      app.evaluate(({ dialog }, path) => {
+        Object.assign(dialog, { showSaveDialog: async () => ({ canceled: false, filePath: path }) })
+      }, filePath)
+    await p.evaluate(() => window.attune.send({ type: 'capture', text: 'Example' }))
+    const save = () => p.evaluate(() => window.attune.send({ type: 'window', action: 'export' }))
+    const db = join(dir, 'attune.sqlite')
+    const previous = readFileSync(db)
+    await choose(db)
+    await expect(save()).rejects.toThrow(/\.json/)
+    expect(readFileSync(db)).toEqual(previous)
+    const copy = join(dir, 'copy.json')
+    await choose(copy)
+    await save()
+    const exported = JSON.parse(readFileSync(copy, 'utf8'))
+    expect(exported.thoughts[0].text).toBe('Example')
+    expect(exported).not.toHaveProperty('detection')
   } finally {
     await app.close()
     clean(dir)

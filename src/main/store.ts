@@ -47,7 +47,7 @@ export class Store {
           .onConflictDoUpdate({ target: records.key, set: { body } })
           .run()
       }
-      put('state', { clock: saved, prefs, mix, presets })
+      put('state', { clock: saved, prefs, mix, presets, barPosition: d.barPosition })
       for (const name of collections) {
         if (d[name] === prev?.[name]) continue
         const old = new Map(prev?.[name].map((item) => [item.id, item] as const))
@@ -89,19 +89,43 @@ export function update(before: Data, a: Command, now: number): Data {
       const original = duration(d.clock.mode, d.prefs)
       d.prefs = { ...d.prefs, ...a.patch }
       if (d.clock.cycle >= d.prefs.cycles) d.clock.cycle = 0
-      if (d.clock.phase === 'ready' && duration(d.clock.mode, d.prefs) !== original) {
+      if (duration(d.clock.mode, d.prefs) !== original) {
         d.clock.minutes = duration(d.clock.mode, d.prefs)
-        ready(d)
+        if (d.clock.phase === 'ready') ready(d)
       }
       break
     }
     case 'task':
       d.tasks = replace(d.tasks, a.task)
-      if (d.clock.taskId === a.task.id) {
+      break
+    case 'subtask': {
+      const task = d.tasks.find((t) => t.id === a.id)
+      if (!task) throw Error('Task unavailable.')
+      const subtasks = [...task.subtasks]
+      const { index, change } = a
+      if (index === subtasks.length && change && 'title' in change)
+        subtasks.push({ title: change.title, done: false })
+      else if (!subtasks[index]) throw Error('Subtask unavailable.')
+      else if (change) subtasks[index] = { ...subtasks[index], ...change }
+      else subtasks.splice(index, 1)
+      d.tasks = replace(d.tasks, { ...task, subtasks })
+      break
+    }
+    case 'editTask': {
+      const prior = d.tasks.find((t) => t.id === a.id)
+      if (!prior) throw Error('Task unavailable.')
+      const task = { ...prior, ...a.patch }
+      d.tasks = replace(d.tasks, task)
+      if (prior.title !== task.title)
+        d.blocks = d.blocks.map((b) =>
+          b.taskId === a.id && b.title === prior.title ? { ...b, title: task.title } : b
+        )
+      if (d.clock.taskId === a.id) {
         if (d.clock.phase === 'ready') ready(d)
-        else d.clock.title = a.task.title
+        else d.clock.title = task.title
       }
       break
+    }
     case 'block':
       d.blocks = replace(d.blocks, a.block)
       break
@@ -145,6 +169,7 @@ export function update(before: Data, a: Command, now: number): Data {
       control(d, a, now)
       break
     case 'review': {
+      if (d.clock.phase !== 'finished' || d.clock.id !== a.id) throw Error('Session already closed.')
       const session = d.sessions.find((s) => s.id === a.id)
       if (!session) throw Error('Session unavailable.')
       d.sessions = replace(d.sessions, { ...session, outcome: a.outcome, next: a.next })
@@ -155,7 +180,8 @@ export function update(before: Data, a: Command, now: number): Data {
           next: a.next,
           completed: a.outcome === 'Completed' ? now : task.completed
         })
-      if (d.clock.phase === 'finished' && d.clock.id === a.id) ready(d)
+      if (a.takeBreak) control(d, { type: 'timer', action: 'rest', id: a.id }, now)
+      else ready(d)
     }
   }
   return d

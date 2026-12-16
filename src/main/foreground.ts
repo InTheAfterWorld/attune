@@ -18,7 +18,7 @@ export function observeWindow(
     { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }
   )
   let stopped = false,
-    pending = 0
+    expires = 0
   const lines = createInterface({ input: child.stdout })
   function fail() {
     if (!stopped) {
@@ -27,11 +27,11 @@ export function observeWindow(
     }
   }
   function sample() {
-    if (pending) {
-      if (Date.now() - pending > 7000) fail()
+    if (expires) {
+      if (performance.now() > expires) fail()
       return
     }
-    pending = Date.now()
+    expires = performance.now() + 7000
     child.stdin.write(
       JSON.stringify({ titles, owner: process.pid, exclusions: exclusions.split(',').map((x) => x.trim()) }) +
         '\n'
@@ -39,6 +39,7 @@ export function observeWindow(
   }
   const interval = setInterval(sample, 2500)
   function stop() {
+    if (stopped) return
     stopped = true
     clearInterval(interval)
     lines.close()
@@ -48,10 +49,11 @@ export function observeWindow(
   child.stdin.on('error', fail)
   lines.on('line', (line) => {
     if (stopped) return
+    if (!expires || performance.now() > expires) return fail()
     try {
       const { app, title, own } = JSON.parse(line)
       if (typeof app !== 'string' || typeof title !== 'string') return fail()
-      pending = 0
+      expires = 0
       receive({
         app,
         own: own === true,

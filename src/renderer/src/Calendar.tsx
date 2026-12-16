@@ -24,25 +24,30 @@ function draft(date: Date, id?: string): Block {
 }
 function Editor({ block, close, move }: { block: Block; close: () => void; move: (d: Date) => void }) {
   const [b, edit] = useState(block)
-  const { blocks, clock } = useData()
+  const { blocks, clock, tasks } = useData()
   const existing = blocks.some((e) => e.id === b.id)
+  async function save(form: HTMLFormElement, focus = false) {
+    if (!form.reportValidity()) return
+    const values = new FormData(form)
+    const local = values.get('date') + 'T' + values.get('time')
+    const pattern = "yyyy-MM-dd'T'HH:mm"
+    const start = local === format(b.start, pattern) ? new Date(b.start) : parseISO(local)
+    if (Number.isNaN(+start) || format(start, pattern) !== local)
+      return toast('This local time does not exist. Choose another time.')
+    const duration = Number(values.get('duration'))
+    if (await send({ type: 'block', block: { ...b, start: +start, duration } })) {
+      move(start)
+      close()
+      if (focus && b.taskId) await startTask(b.taskId, duration)
+    }
+  }
   return (
     <Sheet title={existing ? 'Edit block' : 'New block'} close={close}>
       <form
         className="stack"
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault()
-          const values = new FormData(e.currentTarget)
-          const start = parseISO(values.get('date') + 'T' + values.get('time'))
-          if (
-            await send({
-              type: 'block',
-              block: { ...b, start: start.getTime(), duration: Number(values.get('duration')) }
-            })
-          ) {
-            move(start)
-            close()
-          }
+          save(e.currentTarget)
         }}
       >
         <TaskSelect
@@ -88,8 +93,8 @@ function Editor({ block, close, move }: { block: Block; close: () => void; move:
             <button
               className="plain"
               type="button"
-              disabled={clock.phase !== 'ready'}
-              onClick={() => startTask(b.taskId!, block.duration)}
+              disabled={clock.phase !== 'ready' || !tasks.some((t) => t.id === b.taskId && !t.completed)}
+              onClick={(e) => save(e.currentTarget.form!, true)}
             >
               <Play />
               Focus
@@ -101,22 +106,22 @@ function Editor({ block, close, move }: { block: Block; close: () => void; move:
     </Sheet>
   )
 }
-function layout(blocks: Block[]) {
-  const lanes: number[] = [],
-    result = new Map<string, { lane: number; group: { width: number } }>()
+function layout(events: { block: Block; top: number; length: number }[]) {
+  const lanes: number[] = []
   let group = { width: 1 }
-  for (const b of [...blocks].sort((a, b) => a.start - b.start)) {
-    if (lanes.every((end) => end <= b.start)) {
-      lanes.length = 0
-      group = { width: 1 }
-    }
-    const free = lanes.findIndex((end) => end <= b.start)
-    const lane = free < 0 ? lanes.length : free
-    lanes[lane] = b.start + Math.max(20, b.duration) * 60000
-    group.width = Math.max(group.width, lane + 1)
-    result.set(b.id, { lane, group })
-  }
-  return result
+  return events
+    .sort((a, b) => a.top - b.top)
+    .map((event) => {
+      if (lanes.every((end) => end <= event.top)) {
+        lanes.length = 0
+        group = { width: 1 }
+      }
+      const free = lanes.findIndex((end) => end <= event.top)
+      const lane = free < 0 ? lanes.length : free
+      lanes[lane] = event.top + Math.max(20, event.length)
+      group.width = Math.max(group.width, lane + 1)
+      return { ...event, lane, group }
+    })
 }
 export function Calendar() {
   const [view, choose] = useState<'Day' | 'Week'>('Week')
@@ -189,16 +194,27 @@ export function Calendar() {
       <div className="schedule" ref={scroll}>
         <div className="hours">
           {hours.map((h) => (
-            <div key={h}>{h === 0 ? '' : format(at(date, h * 60), 'h a')}</div>
+            <div key={h}>{h === 0 ? '' : (h % 12 || 12) + (h < 12 ? ' AM' : ' PM')}</div>
           ))}
         </div>
         {days.map((day) => {
           const dayStart = startOfDay(day).getTime(),
             end = addDays(dayStart, 1).getTime()
-          const events = blocks.filter((b) => b.start < end && b.start + b.duration * 60000 > dayStart)
-          const lanes = layout(events)
+          // The grid follows local clock labels, even on 23- and 25-hour days.
+          function onGrid(start: number, duration: number) {
+            const top = start < dayStart ? 0 : minute(new Date(start))
+            const bottom = start + duration >= end ? 1440 : minute(new Date(start + duration))
+            return { top, length: bottom - top }
+          }
+          const events = blocks
+            .filter((b) => b.start < end && b.start + b.duration * 60000 > dayStart)
+            .map((block) => ({ block, ...onGrid(block.start, block.duration * 60000) }))
           const actual = sessions.flatMap((s) =>
-            overlapSpans(s, dayStart, end).map((r) => ({ ...r, title: s.title || s.mode }))
+            overlapSpans(s, dayStart, end).map((r) => ({
+              ...onGrid(r.start, r.duration),
+              duration: r.duration,
+              title: s.title || s.mode
+            }))
           )
           return (
             <div
@@ -211,7 +227,12 @@ export function Calendar() {
               onDrop={(e) => {
                 e.preventDefault()
                 const block = blocks.find((b) => b.id === e.dataTransfer.getData('block'))
-                if (block) send({ type: 'block', block: { ...block, start: at(day, position(e)) } })
+                if (block) {
+                  const minutes = position(e)
+                  const start = at(day, minutes)
+                  if (minute(new Date(start)) === minutes) send({ type: 'block', block: { ...block, start } })
+                  else toast('This local time does not exist. Choose another time.')
+                }
                 e.currentTarget.style.removeProperty('--guide')
               }}
               onDragLeave={(e) => {
@@ -222,7 +243,8 @@ export function Calendar() {
               {hours.map((h) => (
                 <button
                   className="cell"
-                  aria-label={format(at(day, h * 60), 'EEE d HH:mm')}
+                  aria-label={format(day, 'EEE d ') + String(h).padStart(2, '0') + ':00'}
+                  disabled={new Date(at(day, h * 60)).getHours() !== h}
                   key={h}
                   onClick={(e) => {
                     const offset = e.detail
@@ -232,12 +254,9 @@ export function Calendar() {
                   }}
                 />
               ))}
-              {events.map((b) => {
-                const { group, lane } = lanes.get(b.id)!
-                const top = b.start < dayStart ? 0 : minute(new Date(b.start))
-                const length =
-                  (Math.min(b.start + b.duration * 60000, end) - Math.max(b.start, dayStart)) / 60000
-                const title = b.title
+              {layout(events).map(({ block: b, top, length, group, lane }) => {
+                const range =
+                  format(b.start, 'HH:mm') + ' – ' + format(addMinutes(b.start, b.duration), 'HH:mm')
                 return (
                   <button
                     key={b.id}
@@ -252,15 +271,11 @@ export function Calendar() {
                     onDragStart={(e) => {
                       e.dataTransfer.setData('block', b.id)
                     }}
-                    onClick={() => edit({ ...b, title })}
-                    title={title + ' · ' + span(b.duration * 60000)}
+                    onClick={() => edit(b)}
+                    title={b.title + ' · ' + range + ' · ' + span(b.duration * 60000)}
                   >
-                    <span className="ellipsis">{title}</span>
-                    {length > 35 && (
-                      <small>
-                        {format(b.start, 'HH:mm')} – {format(addMinutes(b.start, b.duration), 'HH:mm')}
-                      </small>
-                    )}
+                    <span className="ellipsis">{b.title}</span>
+                    {length > 35 && <small>{range}</small>}
                   </button>
                 )
               })}
@@ -269,8 +284,8 @@ export function Calendar() {
                   key={i}
                   className="actual"
                   style={{
-                    top: (minute(new Date(b.start)) * step) / 60,
-                    height: Math.max(5, ((b.duration / 60000) * step) / 60)
+                    top: (b.top * step) / 60,
+                    height: Math.max(5, (b.length * step) / 60)
                   }}
                   title={b.title + ' · ' + span(b.duration)}
                   aria-label={'Recorded ' + b.title}

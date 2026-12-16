@@ -55,9 +55,10 @@ function Rules() {
         className="rule-form row"
         onSubmit={async (e) => {
           e.preventDefault()
-          const form = e.currentTarget,
-            match = String(new FormData(form).get('match')).trim()
-          if (match && (await prefs({ rules: [...p.rules, { field, kind, match, id: uid() }] }))) form.reset()
+          const input = e.currentTarget.querySelector('input')!
+          const match = input.value.trim()
+          if (match && (await prefs({ rules: [...p.rules, { field, kind, match, id: uid() }] })))
+            input.value = ''
         }}
       >
         <select
@@ -68,7 +69,7 @@ function Rules() {
           <option>App</option>
           <option>Title</option>
         </select>
-        <input aria-label="Contains" placeholder="Contains" maxLength={200} name="match" required />
+        <input aria-label="Contains" placeholder="Contains" maxLength={200} required />
         <select aria-label="Relevance" value={kind} onChange={(e) => setKind(e.target.value as Rule['kind'])}>
           {['Relevant', 'Unrelated', 'Learning', 'Entertainment'].map((t) => (
             <option key={t}>{t}</option>

@@ -35,9 +35,15 @@ import {
 import { CheckBox, Icon, NumberField, Pop, Sheet } from './ui'
 
 const priorities = ['None', 'Low', 'Medium', 'High']
+type TaskPatch = Partial<Omit<Task, 'id' | 'subtasks'>>
+function editTask(id: string, patch: TaskPatch) {
+  return send({ type: 'editTask', id, patch })
+}
 function Details({ task: t, close, remove }: { task: Task; close: () => void; remove: () => void }) {
   const { sessions, clock } = useData()
-  const patch = (values: Partial<Task>) => saveTask({ ...t, ...values })
+  const patch = (values: TaskPatch) => editTask(t.id, values)
+  const subtask = (index: number, change: { title: string } | { done: boolean } | null) =>
+    send({ type: 'subtask', id: t.id, index, change })
   const spent = sessions.reduce((sum, s) => (s.taskId === t.id ? sum + s.elapsed : sum), 0)
   const fields = [
     ['next', 'Next step'],
@@ -60,7 +66,7 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
         key={t.title}
         defaultValue={t.title}
         onBlur={(e) => {
-          if (e.target.value.trim()) patch({ title: e.target.value })
+          if (e.target.value.trim() && e.target.value.trim() !== t.title) patch({ title: e.target.value })
           else e.target.value = t.title
         }}
       />
@@ -112,13 +118,7 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
       <h4>Subtasks</h4>
       {t.subtasks.map((s, i) => (
         <div className="subtask row" key={i}>
-          <CheckBox
-            label={s.title}
-            on={s.done}
-            change={() =>
-              patch({ subtasks: t.subtasks.map((v, n) => (n === i ? { ...v, done: !v.done } : v)) })
-            }
-          />
+          <CheckBox label={s.title} on={s.done} change={() => subtask(i, { done: !s.done })} />
           <input
             className={'editable ' + (s.done ? 'strike' : '')}
             key={s.title}
@@ -126,14 +126,12 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
             maxLength={200}
             defaultValue={s.title}
             onBlur={(e) => {
-              if (e.target.value.trim())
-                patch({ subtasks: t.subtasks.map((v, n) => (n === i ? { ...v, title: e.target.value } : v)) })
+              const title = e.target.value.trim()
+              e.target.value = title || s.title
+              if (title && title !== s.title) subtask(i, { title })
             }}
           />
-          <Icon
-            label="Remove subtask"
-            onClick={() => patch({ subtasks: t.subtasks.filter((_, n) => n !== i) })}
-          >
+          <Icon label="Remove subtask" onClick={() => subtask(i, null)}>
             <X size={15} />
           </Icon>
         </div>
@@ -142,8 +140,7 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
         className="row"
         onSubmit={async (e) => {
           e.preventDefault()
-          if (step.trim() && (await patch({ subtasks: [...t.subtasks, { title: step, done: false }] })))
-            edit('')
+          if (step.trim() && (await subtask(t.subtasks.length, { title: step }))) edit('')
         }}
       >
         <Plus />
@@ -339,7 +336,7 @@ export function Tasks() {
                       <CheckBox
                         label={'Complete ' + t.title}
                         on={!!t.completed}
-                        change={() => saveTask({ ...t, completed: t.completed ? null : Date.now() })}
+                        change={() => editTask(t.id, { completed: t.completed ? null : Date.now() })}
                       />
                       {rename === t.id ? (
                         <input
@@ -349,6 +346,7 @@ export function Tasks() {
                           maxLength={200}
                           defaultValue={t.title}
                           onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return
                             if (e.key === 'Enter') e.currentTarget.blur()
                             if (e.key === 'Escape') {
                               e.currentTarget.value = t.title
@@ -356,7 +354,7 @@ export function Tasks() {
                             }
                           }}
                           onBlur={(e) => {
-                            if (e.target.value.trim()) saveTask({ ...t, title: e.target.value })
+                            if (e.target.value.trim()) editTask(t.id, { title: e.target.value })
                             renameTask('')
                           }}
                         />

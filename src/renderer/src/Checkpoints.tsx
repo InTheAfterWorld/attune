@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Coffee, CornerUpLeft, X } from 'lucide-react'
 import { outcomes, type Outcome } from '../../shared/model'
-import { elapsed } from '../../domain/clock'
 import { useData, timer, monitor, send, win, isBar, span } from './state'
 import { Icon } from './ui'
 
@@ -12,8 +11,7 @@ export function Review() {
   const [next, setNext] = useState(task?.next ?? '')
   const rest = c.mode === 'Pomodoro' && c.cycle === 0 && c.elapsed === c.target ? p.longRest : p.rest
   async function save(takeBreak = false) {
-    if (await send({ type: 'review', id: c.id, outcome, next })) {
-      if (takeBreak) await timer('rest', rest)
+    if (await send({ type: 'review', id: c.id, outcome, next, takeBreak })) {
       if (isBar) win('collapse')
     }
   }
@@ -22,7 +20,7 @@ export function Review() {
       <div className="row between">
         <span className="muted">
           {sessions.find((s) => s.id === c.id)?.completed ? 'Session complete' : 'Session ended'} ·{' '}
-          {span(elapsed(c, Date.now()))}
+          {span(c.elapsed)}
         </span>
         <Icon
           label="Skip"
@@ -53,7 +51,7 @@ export function Review() {
         value={next}
         onChange={(e) => setNext(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') save()
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) save()
         }}
       />
       <div className="row between">

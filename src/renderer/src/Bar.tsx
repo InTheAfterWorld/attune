@@ -5,6 +5,7 @@ import {
   PanelTopOpen,
   Pause,
   Play,
+  ClipboardCheck,
   Square,
   X,
   ShieldCheck,
@@ -15,6 +16,7 @@ import {
 import { useState, useEffect } from 'react'
 import { useUI, useData, useTime, win, primary, send, timer, monitor } from './state'
 import { Review, Recovery } from './Checkpoints'
+import { formatTime } from '../../domain/clock'
 import { TaskPicker, Duration, ModePicker, SoundPicker, WorkPicker } from './FocusPickers'
 import { Icon } from './ui'
 
@@ -113,9 +115,9 @@ export function Bar() {
             {expanded ? 'Attune' : prompt ? 'Back to task' : c.rest ? 'Break' : c.title || c.mode}
           </span>
           <small>
-            {!expanded
-              ? display
-              : prompt || done || capture
+            {done
+              ? formatTime(c.elapsed / 1000)
+              : !expanded || prompt || capture
                 ? display
                 : v.on
                   ? v.titles
@@ -143,10 +145,16 @@ export function Bar() {
         ) : (
           <>
             <Icon label={desc} className="barplay" onClick={() => (done ? win('expand') : primary())}>
-              {running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+              {done ? (
+                <ClipboardCheck />
+              ) : running ? (
+                <Pause fill="currentColor" />
+              ) : (
+                <Play fill="currentColor" />
+              )}
             </Icon>
             {!ready && !done && (
-              <Icon label="Finish session" onClick={() => timer('finish')}>
+              <Icon label={c.rest ? 'Skip break' : 'Finish session'} onClick={() => timer('finish')}>
                 <Square fill="currentColor" size={13} />
               </Icon>
             )}

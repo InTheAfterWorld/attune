@@ -140,6 +140,7 @@ export interface Detection {
   seconds: number
 }
 export interface Data {
+  barPosition?: { x: number; y: number }
   tasks: Task[]
   blocks: Block[]
   sessions: Session[]
@@ -177,6 +178,17 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('window'), action: windowAction }),
   z.strictObject({ type: z.literal('prefs'), patch: prefsSchema.partial() }),
   z.strictObject({ type: z.literal('task'), task: taskSchema }),
+  z.strictObject({
+    type: z.literal('editTask'),
+    id,
+    patch: taskSchema.omit({ id: true, subtasks: true }).partial()
+  }),
+  z.strictObject({
+    type: z.literal('subtask'),
+    id,
+    index: z.int().min(0).max(99),
+    change: z.union([z.strictObject({ title }), z.strictObject({ done: z.boolean() }), z.null()])
+  }),
   z.strictObject({ type: z.literal('move'), id, before: id }),
   z.strictObject({ type: z.literal('delete'), kind: z.enum(['task', 'block', 'thought', 'preset']), id }),
   z.strictObject({ type: z.literal('block'), block: blockSchema }),
@@ -195,7 +207,13 @@ export const commandSchema = z.discriminatedUnion('type', [
     taskId: id.nullable().optional(),
     minutes: minutes.optional()
   }),
-  z.strictObject({ type: z.literal('review'), id, outcome: z.enum(outcomes).optional(), next: note }),
+  z.strictObject({
+    type: z.literal('review'),
+    id,
+    outcome: z.enum(outcomes).optional(),
+    next: note,
+    takeBreak: z.boolean().optional()
+  }),
   z.strictObject({
     type: z.literal('monitor'),
     action: z.enum(['allow', 'titles', 'stop', 'correct', 'snooze', 'lost', 'return'])

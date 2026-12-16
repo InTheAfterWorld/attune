@@ -88,7 +88,7 @@ export function useTime() {
   const [, tick] = useState(0)
   useEffect(() => {
     if (c.phase !== 'running') return
-    const interval = setInterval(() => tick((n) => n + 1), 250)
+    const interval = setInterval(() => tick(remaining(state().clock, time())), 250)
     return () => clearInterval(interval)
   }, [c.phase])
   const seconds = remaining(c, time())

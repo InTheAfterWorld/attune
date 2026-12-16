@@ -12,13 +12,14 @@ import {
   session,
   Tray
 } from 'electron'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { writeFile } from 'node:fs/promises'
 import {
   commandSchema,
   defaults,
   type Command,
+  type Data,
   type Notice,
   type Snapshot,
   type WindowAction
@@ -38,6 +39,7 @@ const base =
 const url = (bar: boolean) => new URL(bar ? '#bar' : '#main', base).href
 const engine = new ContextEngine()
 let store: Store, main: BrowserWindow, bar: BrowserWindow, tray: Tray | undefined
+let lastSaved: Data | undefined
 let data = defaults(),
   serial = 0,
   playing = false,
@@ -146,11 +148,18 @@ function snap() {
   }
   const x = fit(b.x, area.x, area.width, b.width),
     y = fit(b.y, area.y, area.height, b.height)
+  data.barPosition = { x, y }
   if (x !== b.x || y !== b.y) {
     snapping = true
     bar.setPosition(x, y)
     snapping = false
   }
+}
+function positionBar() {
+  const area = screen.getPrimaryDisplay().workArea
+  const { x, y } = data.barPosition ?? { x: area.x + Math.round((area.width - 384) / 2), y: area.y + 20 }
+  bar.setPosition(x, y)
+  snap()
 }
 function sizeBar(open: boolean) {
   expanded = open
@@ -284,26 +293,30 @@ function afterTimer() {
   menu()
   publish()
 }
+const saveError = 'Unable to save. Check disk space.'
+function persist(next: Data) {
+  // Retry the full change since the last committed transaction, including expired timers.
+  store.save(next, lastSaved, now())
+  lastSaved = next
+  if (errors.includes(saveError)) errors = errors.filter((e) => e !== saveError)
+}
 function checkpoint() {
   try {
-    store.save(data, data, now())
+    const retry = errors.includes(saveError)
+    persist(data)
+    if (retry) publish()
   } catch {
-    problem('Unable to save. Check disk space.')
+    if (!errors.includes(saveError)) problem(saveError)
   }
 }
 function deadline() {
   const c = data.clock
   if (!c.target || c.phase !== 'running' || now() - c.since + c.elapsed < c.target) return
   const wasBreak = data.clock.rest
-  const prev = data
   const next = { ...data, clock: structuredClone(data.clock), sessions: [...data.sessions] }
   if (!settle(next, now())) return
   data = next
-  try {
-    store.save(data, prev, now())
-  } catch {
-    problem('Session could not be saved.')
-  }
+  checkpoint()
   afterTimer()
   if (data.prefs.sound) notice(main, 'chime')
   if (data.prefs.notify && !testing && Notification.isSupported()) {
@@ -339,6 +352,7 @@ function apply(a: Command) {
     publish()
     return
   }
+  if (a.type === 'timer' && a.id !== data.clock.id) return
   const prev = data
   const next = update(prev, a, now())
   if (
@@ -347,7 +361,7 @@ function apply(a: Command) {
   )
     stop()
   try {
-    store.save(next, prev, now())
+    persist(next)
   } catch {
     publish()
     throw Error('Could not save changes. Check disk space.')
@@ -359,7 +373,7 @@ function apply(a: Command) {
     (prev.prefs.barKey !== data.prefs.barKey || prev.prefs.captureKey !== data.prefs.captureKey)
   )
     shortcuts()
-  if (a.type === 'timer') afterTimer()
+  if (a.type === 'timer' || a.type === 'review') afterTimer()
   else publish()
 }
 async function windowAction(w: BrowserWindow, action: WindowAction) {
@@ -400,11 +414,13 @@ async function windowAction(w: BrowserWindow, action: WindowAction) {
       break
     case 'export': {
       if (w !== main) return
-      const { filePath } = await dialog.showSaveDialog(main, {
+      const { canceled, filePath } = await dialog.showSaveDialog(main, {
         defaultPath: 'Attune.json',
         filters: [{ name: 'JSON', extensions: ['json'] }]
       })
-      if (filePath) await writeFile(filePath, JSON.stringify({ version: 1, ...data }, null, 2))
+      if (canceled || !filePath) return
+      if (extname(filePath).toLowerCase() !== '.json') throw Error('Choose a .json file.')
+      await writeFile(filePath, JSON.stringify({ version: 1, ...data }, null, 2), { mode: 0o600 })
       break
     }
     case 'erase':
@@ -425,8 +441,10 @@ async function windowAction(w: BrowserWindow, action: WindowAction) {
       stop()
       playing = false
       store.erase()
-      data = defaults()
+      lastSaved = data = defaults()
+      errors = errors.filter((e) => e !== saveError)
       hideBar()
+      positionBar()
       shortcuts()
       menu()
       main.reload()
@@ -508,7 +526,7 @@ async function boot() {
   session.defaultSession.setPermissionRequestHandler((_wc, _p, cb) => cb(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
   store = new Store(join(app.getPath('userData'), 'attune.sqlite'))
-  data = store.load()
+  lastSaved = data = store.load()
   main = create(false)
   bar = create(true)
   bar.on('moved', snap)
@@ -539,8 +557,7 @@ async function boot() {
     }
   })
   screen.on('display-removed', snap).on('display-metrics-changed', snap)
-  const area = screen.getPrimaryDisplay().workArea
-  bar.setPosition(area.x + Math.round((area.width - 384) / 2), area.y + 20)
+  positionBar()
   ipcMain.handle('snapshot', (e) => {
     trusted(e)
     return snapshot()
@@ -576,7 +593,7 @@ async function boot() {
     if (data.clock.phase === 'running') deadline()
   }, 250)
   setInterval(() => {
-    if (data.clock.phase === 'running') checkpoint()
+    if (data.clock.phase === 'running' || errors.includes(saveError)) checkpoint()
   }, 12000)
 }
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -586,14 +603,13 @@ else {
     quitting = true
     stop()
     globalShortcut.unregisterAll()
-    if (store) checkpoint()
+    if (lastSaved) checkpoint()
   })
   app.on('will-quit', () => store?.close())
   app
     .whenReady()
     .then(boot)
-    .catch((e) => {
-      console.error(e)
+    .catch(() => {
       dialog.showErrorBox('Attune', 'Could not open Attune. Check local storage.')
       app.quit()
     })
