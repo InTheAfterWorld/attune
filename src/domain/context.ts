@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto'
 import { off, type Clock, type Detection, type Prefs, type Task } from '../shared/model'
 
 export interface Signal {
@@ -5,14 +6,6 @@ export interface Signal {
   title?: string
   idle: number
   own?: boolean
-}
-export interface Evidence {
-  text: string
-  source: 'local OCR' | 'local model' | 'remote model'
-  score: number
-}
-export interface ContextProvider {
-  analyze(input: { intention: string; authorizedText: string }, signal: AbortSignal): Promise<Evidence | null>
 }
 
 function overlap(title: string, task: string) {
@@ -112,12 +105,13 @@ export class ContextEngine {
   private last = 0
   private since = 0
   private suppressedUntil = 0
-  private corrected = ''
+  private corrected = new Set<string>()
   private recovering = 0
   private manual = false
   private episodeMs = 0
   private key(signal: Signal) {
-    return signal.app + '\n' + (this.view.titles ? (signal.title ?? '') : '')
+    // Keep comparison keys, not a history of corrected window titles.
+    return hash('sha256', JSON.stringify([signal.app, this.view.titles ? (signal.title ?? '') : '']))
   }
   start(titles: boolean) {
     this.clear()
@@ -125,7 +119,7 @@ export class ContextEngine {
   }
   clear() {
     this.view = off()
-    this.corrected = ''
+    this.corrected.clear()
     this.suppressedUntil = 0
     this.changeIntention()
   }
@@ -151,7 +145,7 @@ export class ContextEngine {
     }
     this.manual = false
     if (action === 'correct' && this.view.on && this.context) {
-      this.corrected = this.context
+      this.corrected.add(this.context)
       Object.assign(this.view, { activity: 'Active work', score: 1, reason: 'Your correction' })
       if (this.recovering) c.stats.detours = Math.max(0, c.stats.detours - 1)
       c.stats.distracted = Math.max(0, c.stats.distracted - this.episodeMs)
@@ -179,7 +173,7 @@ export class ContextEngine {
     const v = classify(s, c, p, this.view.titles, task)
     const key = v.app ? this.key(s) : ''
     const delta = now - this.last
-    if (key && key === this.corrected)
+    if (key && this.corrected.has(key))
       Object.assign(v, { activity: 'Active work', score: 1, reason: 'Your correction' })
     if (this.last && delta > 0 && delta <= 7000 && this.view.app && v.app === this.view.app) {
       const name = v.app

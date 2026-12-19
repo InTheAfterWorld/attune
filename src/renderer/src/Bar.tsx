@@ -55,7 +55,7 @@ function Capture() {
   )
 }
 export function Bar() {
-  const capture = useUI((s) => s.capture)
+  const { capture, message } = useUI()
   const { display, seconds } = useTime()
   const { clock: c, detection: v, bar } = useData()
   const [open, toggle] = useState(false)
@@ -110,23 +110,25 @@ export function Bar() {
         </div>
 
         <button
-          title={!expanded ? c.trip?.goal || c.title : undefined}
+          title={message || (!expanded ? c.trip?.goal || c.title : undefined)}
           className="bar-title"
           onClick={() => win(expanded ? 'collapse' : 'expand')}
           disabled={capture}
         >
-          <span className="ellipsis">
-            {expanded
-              ? 'Attune'
-              : trip
-                ? left
-                  ? trip.goal
-                  : 'Back to task?'
-                : prompt
-                  ? 'Back to task'
-                  : c.rest
-                    ? 'Break'
-                    : c.title || c.mode}
+          <span className="ellipsis" role={message && !expanded ? 'alert' : undefined}>
+            {message && !expanded
+              ? message
+              : expanded
+                ? 'Attune'
+                : trip
+                  ? left
+                    ? trip.goal
+                    : 'Back to task?'
+                  : prompt
+                    ? 'Back to task'
+                    : c.rest
+                      ? 'Break'
+                      : c.title || c.mode}
           </span>
           <small>
             {trip
@@ -195,6 +197,11 @@ export function Bar() {
           </Icon>
         )}
       </div>
+      {expanded && message && (
+        <div className="bar-alert" role="alert">
+          {message}
+        </div>
+      )}
       {expanded && bar && (
         <div className="bar-content">
           {capture ? (

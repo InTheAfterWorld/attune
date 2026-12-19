@@ -404,7 +404,10 @@ textarea.editable:focus {
 .dialog {
   position: fixed;
   left: 50%;
-  top: 48%;
+  top: 50%;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
   translate: -50% -50%;
   padding: 20px;
   border-radius: 14px;
@@ -423,35 +426,51 @@ textarea.editable:focus {
 .pop form.row {
   padding: 7px;
 }
-.toast,
-.error {
-  position: fixed;
-  z-index: 100;
-  bottom: 18px;
-  left: 50%;
-  translate: -50% 0;
-  padding: 10px 16px;
-  border: 1px solid var(--rail);
-  background: var(--raised);
-  box-shadow: var(--shadow);
-  border-radius: 10px;
-  max-width: 90%;
-  font-size: 13px;
-  animation: enter 0.15s ease;
-}
-.error {
-  top: 56px;
-  bottom: auto;
-  color: var(--warn);
+.alerts {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  margin-inline: 12px;
+  font-size: 13px;
+  color: var(--warn);
+}
+.alerts:empty {
+  display: none;
+}
+.alerts [role='alert'] {
+  max-height: calc(var(--header) - 6px);
+  overflow: auto;
+  -webkit-app-region: no-drag;
+}
+.alerts button {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+}
+.alerts button:hover {
+  background: var(--hover);
+}
+.alerts .review-link {
+  color: var(--sage);
+  white-space: nowrap;
+  flex: none;
+}
+.alerts svg {
+  width: 14px;
+}
+.full main:has(.alerts:not(:empty)) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 .desktop {
   display: grid;
   width: 100vw;
   height: 100dvh;
-  grid-template-columns: var(--nav-w) 1fr;
+  grid-template-columns: var(--nav-w) minmax(0, 1fr);
   grid-template-rows: var(--header) minmax(0, 1fr);
   background: var(--bg);
 }
@@ -694,4 +713,41 @@ main,
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+.save-failure {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.save-failure button {
+  padding: 4px 8px;
+}
+.setting:has(.save-failure), .subtask:has(.save-failure), .detail-fields label:has(.save-failure),
+.row:has(> .save-failure) {
+  flex-wrap: wrap;
+}
+[aria-invalid='true'] {
+  border-color: var(--warn);
+}
+@media (max-width: 910px) {
+  .review-link span { display: none; }
+  .chrome { margin-left: 0; }
+  .alerts { margin-inline: 2px; gap: 2px; }
+}
+@media (max-height: 480px) {
+  :root { --header: 44px; }
+  nav { padding: 6px 0; gap: 2px; }
+  aside { overflow: auto; }
+  .nav-item { height: 34px; flex: none; }
+  .mini { display: none; }
+}
+@media (max-height: 350px) {
+  .dialog { padding-block: 10px; }
+  .dialog > div:first-child { margin-bottom: 8px; }
+  .dialog .stack { gap: 8px; }
 }

@@ -11,7 +11,14 @@ declare global {
 }
 export type Page = 'Focus' | 'Tasks' | 'Calendar' | 'Soundscape' | 'Insights' | 'Settings'
 export const isBar = location.hash === '#bar'
+export interface PendingEdit {
+  text: string
+  base: string
+  status: 'editing' | 'saving' | 'failed'
+}
 interface Ui {
+  edits: Record<string, PendingEdit>
+  failedNote?: { id: string; text: string; base: string }
   data: Snapshot | null
   page: Page
   message: string
@@ -21,6 +28,7 @@ interface Ui {
   scheduleId?: string
 }
 export const useUI = create<Ui>(() => ({
+  edits: {},
   data: null,
   page: 'Focus',
   message: '',
@@ -46,7 +54,10 @@ function receive(d: Snapshot) {
   if (state() && state().serial > d.serial) return
   origin = d.sampled - performance.now()
   document.documentElement.classList.toggle('light', !d.prefs.dark)
-  set({ data: d })
+  const failed = useUI.getState().failedNote
+  const c = d.clock
+  const noteId = c.phase === 'paused' ? c.id + '/' + c.elapsed : c.trip?.id
+  set({ data: d, failedNote: failed?.id === noteId ? failed : undefined })
 }
 export async function send(cmd: Command) {
   try {
@@ -95,8 +106,18 @@ export function useTime() {
   return { seconds, display: formatTime(seconds) }
 }
 export function connect() {
+  const dirty = (s: Ui) => !!s.failedNote || Object.keys(s.edits).length > 0
+  useUI.subscribe((s, prev) => {
+    if (s.edits === prev.edits && s.failedNote === prev.failedNote) return
+    if (dirty(s) !== dirty(prev)) send({ type: 'unsaved', pending: dirty(s) })
+  })
   window.attune.watch(receive)
   window.attune.notice((n) => {
+    if (n === 'backedUp') toast('Backup saved.')
+    if (n === 'restored') {
+      set({ edits: {}, taskFilter: 'Today', scheduleId: undefined })
+      toast('Data restored. Detection is off.')
+    }
     if (n === 'capture' || n === 'closeCapture') set({ capture: n === 'capture' })
     if (n === 'immersive' || n === 'focus') set({ page: 'Focus', immersive: n === 'immersive' })
   })

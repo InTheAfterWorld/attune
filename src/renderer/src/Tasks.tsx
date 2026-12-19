@@ -34,7 +34,7 @@ import {
   win,
   toast
 } from './state'
-import { CheckBox, Icon, NumberField, Pop, Sheet } from './ui'
+import { CheckBox, Icon, NumberField, Pop, Sheet, SavedField } from './ui'
 
 const priorities = ['None', 'Low', 'Medium', 'High']
 type TaskPatch = Partial<Omit<Task, 'id' | 'subtasks'>>
@@ -61,17 +61,14 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
           <X />
         </Icon>
       </div>
-      <textarea
+      <SavedField
+        name={t.id + '/title'}
+        label="Task name"
+        value={t.title}
+        limit={200}
         className="editable task-heading"
-        aria-label="Task name"
-        rows={2}
-        maxLength={200}
-        key={t.title}
-        defaultValue={t.title}
-        onBlur={(e) => {
-          if (e.target.value.trim() && e.target.value.trim() !== t.title) patch({ title: e.target.value })
-          else e.target.value = t.title
-        }}
+        required
+        save={(title) => patch({ title })}
       />
       <div className="detail-fields stack">
         <label>
@@ -91,6 +88,7 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
         <label>
           Estimate (min)
           <NumberField
+            name={t.id + '/estimate'}
             value={t.estimate}
             label="Estimate"
             min={0}
@@ -105,16 +103,19 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
       {fields.map(([k, title]) => (
         <label key={k} className="field">
           {title}
-          <textarea
-            key={t[k]}
-            aria-label={title}
-            rows={2}
-            maxLength={600}
-            defaultValue={t[k]}
+          <SavedField
+            name={t.id + '/' + k}
+            label={title}
+            value={t[k]}
             placeholder="Add details"
-            onBlur={(e) => {
-              if (e.target.value !== t[k]) patch({ [k]: e.target.value })
-            }}
+            save={(text, base) =>
+              send({
+                type: 'editTask',
+                id: t.id,
+                patch: { [k]: text },
+                expectedNext: k === 'next' ? base : undefined
+              })
+            }
           />
         </label>
       ))}
@@ -122,19 +123,24 @@ function Details({ task: t, close, remove }: { task: Task; close: () => void; re
       {t.subtasks.map((s, i) => (
         <div className="subtask row" key={i}>
           <CheckBox label={s.title} on={s.done} change={() => subtask(i, { done: !s.done })} />
-          <input
+          <SavedField
             className={'editable ' + (s.done ? 'strike' : '')}
-            key={s.title}
-            aria-label="Subtask"
-            maxLength={200}
-            defaultValue={s.title}
-            onBlur={(e) => {
-              const title = e.target.value.trim()
-              e.target.value = title || s.title
-              if (title && title !== s.title) subtask(i, { title })
-            }}
+            name={t.id + '/subtask/' + i}
+            label="Subtask"
+            single
+            required
+            limit={200}
+            value={s.title}
+            save={(title) => subtask(i, { title })}
           />
-          <Icon label="Remove subtask" onClick={() => subtask(i, null)}>
+          <Icon
+            label="Remove subtask"
+            onClick={() => {
+              if (Object.keys(useUI.getState().edits).some((k) => k.startsWith(t.id + '/subtask/')))
+                return toast('Save or discard subtask edits first.')
+              subtask(i, null)
+            }}
+          >
             <X size={15} />
           </Icon>
         </div>
@@ -369,9 +375,10 @@ export function Tasks() {
                               e.currentTarget.blur()
                             }
                           }}
-                          onBlur={(e) => {
-                            if (e.target.value.trim()) editTask(t.id, { title: e.target.value })
-                            renameTask('')
+                          onBlur={async (e) => {
+                            const title = e.target.value.trim()
+                            if (!title || title === t.title || (await editTask(t.id, { title })))
+                              renameTask('')
                           }}
                         />
                       ) : (
@@ -467,7 +474,9 @@ export function Tasks() {
       {deleting && (
         <Sheet title="Delete task?" close={() => remove(undefined)}>
           <p className="wrap">
-            “{deleting.title}” and its scheduled blocks will be deleted. Recorded time will be kept.
+            Delete “{deleting.title}”, its subtasks, blocks and rules? Linked sessions (
+            {sessions.filter((s) => s.taskId === deleting.id).length}) will lose their titles, notes, side
+            trips, progress and next steps. Time and outcomes will stay.
           </p>
           <div className="row end">
             <button className="plain" onClick={() => remove(undefined)}>
@@ -476,7 +485,13 @@ export function Tasks() {
             <button
               className="danger"
               onClick={async () => {
-                if (await send({ type: 'delete', kind: 'task', id: deleting.id })) remove(undefined)
+                if (await send({ type: 'delete', kind: 'task', id: deleting.id })) {
+                  const edits = { ...useUI.getState().edits }
+                  for (const key of Object.keys(edits))
+                    if (key.startsWith(deleting.id + '/')) delete edits[key]
+                  set({ edits })
+                  remove(undefined)
+                }
               }}
             >
               Delete

@@ -8,6 +8,8 @@ A desktop focus timer with a floating control bar, local task planning and a sou
 
 Extract the entire Windows ZIP into a folder and open `Attune.exe`. The prototype is unsigned. Keep the executable and the other extracted files together. App data lives in the current user's Electron profile, separate from the executable.
 
+The ZIP does not install a Start menu shortcut. Windows may suppress notifications even when enabled in Attune. Keep the Attune Bar visible if you rely on timer alerts.
+
 ## Run from source
 
 Use Node.js 24 and npm.
@@ -39,9 +41,11 @@ Detection is off by default. On Windows, start a session, then choose **Detectio
 
 Optional starter rules recognize selected editors, readers and streaming apps. A browser alone is insufficient evidence. Entertainment rules can prompt without recent input. Side trips suspend distraction prompts while preserving the current grant. **Off track** works even with detection disabled.
 
-Choose **Relevant** to correct the current match until detection stops. **Always allow this app for this task** saves the exact app name for the selected task and ends the current grant. Remove it under **Settings → Focus Detection**.
+Choose **Relevant** to correct this exact app (and title if shared). Each correction lasts until detection stops. **Always allow this app for this task** saves the exact app name for the selected task and ends the current grant. Remove it under **Settings → Focus Detection**.
 
-The local SQLite database is unencrypted. It includes notes, links, answers and, for authorized sessions, app names and estimated usage times. **Settings → Data** can export JSON or delete local records. Protect exports and only open links you trust.
+The local SQLite database is unencrypted. It includes notes, links, answers and, for authorized sessions, app names and estimated usage times. **Settings → Data** can save a checked backup, export readable JSON, restore either file or delete local records. Both files are unencrypted. Protect them and only open links you trust.
+
+Before switching versions, save a backup outside the application folder. Restore replaces all local records and settings after confirmation. A running timer is restored paused. Old JSON exports can only recover the time already recorded in the file. Detection and playback stay off. Older builds can drop newer fields. Never open the current profile with an older build. To roll back, quit Attune and use a separate OS account or a copy of the profile saved before updating. Use this build or later to restore its backup.
 
 ## Verification
 

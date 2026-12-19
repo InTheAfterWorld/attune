@@ -789,3 +789,14 @@ input[type='range']:hover::-webkit-slider-thumb {
   font-size: 12px;
   margin-bottom: 2px;
 }
+@media (max-width: 765px) {
+  :root { --pad: 18px; }
+  .settings-tabs { padding-inline: 8px; }
+  .settings-tabs button { min-width: 130px; padding-inline: 8px; }
+  .settings-panel { padding-inline: 16px; }
+  .setting > select { max-width: 60%; }
+  .caltoolbar { padding: 8px 12px; flex-wrap: wrap; }
+  .mixer > .row, .sound-controls .row { flex-wrap: wrap; }
+  .track input { min-width: 48px; }
+  .tracks { grid-template-columns: 1fr; }
+}

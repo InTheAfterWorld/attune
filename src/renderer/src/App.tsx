@@ -70,11 +70,35 @@ function Mini() {
   )
 }
 function Desktop() {
-  const { page, immersive } = useUI()
+  const { page, immersive, message } = useUI()
   const { clock: c, prefs: p, bar, playing, errors, thoughts } = useData()
   const View = pages[page]
   const [dismissed, hide] = useState('')
   const error = errors.join(' ')
+  const summary =
+    errors.length > 1 && errors.every((e) => e.startsWith('Shortcut'))
+      ? 'Shortcuts unavailable · See Settings'
+      : error
+  const alerts = (
+    <div className="alerts">
+      {message && (
+        <span className="wrap" role="alert">
+          {message}
+        </span>
+      )}
+      {error && dismissed !== error && (
+        <button className="error" title={error} onClick={() => hide(error)}>
+          <span className="ellipsis">{summary}</span>
+          <X />
+        </button>
+      )}
+      {c.phase === 'finished' && page !== 'Focus' && (
+        <button className="review-link" aria-label="Session ended · Review" onClick={() => navigate('Focus')}>
+          <span>Session ended · </span>Review <ChevronRight />
+        </button>
+      )}
+    </div>
+  )
   return (
     <div className={'desktop ' + (p.compactNav ? 'mini-nav ' : '') + (immersive ? 'full' : '')}>
       {!immersive && (
@@ -113,6 +137,7 @@ function Desktop() {
             </Icon>
             <span className="divider" />
             <h1>{page}</h1>
+            {alerts}
             <div className="row end actions">
               {page !== 'Focus' && (
                 <Icon label="Capture a thought" onClick={() => win('capture')}>
@@ -147,17 +172,7 @@ function Desktop() {
         </>
       )}
       <main>
-        {error && error !== dismissed && (
-          <button className="error" onClick={() => hide(error)}>
-            {error} <X />
-          </button>
-        )}
-        {c.phase === 'finished' && page !== 'Focus' && (
-          <button className="error" onClick={() => navigate('Focus')}>
-            Session ended · Review
-            <ChevronRight />
-          </button>
-        )}
+        {immersive && alerts}
         <motion.div
           className="view"
           key={page}
@@ -173,7 +188,7 @@ function Desktop() {
   )
 }
 export function App() {
-  const { data, message } = useUI()
+  const { data } = useUI()
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (!state() || e.defaultPrevented || e.repeat || e.isComposing) return
@@ -223,11 +238,6 @@ export function App() {
         ) : (
           <div className="boot">
             <Mark />
-          </div>
-        )}
-        {message && (
-          <div role="alert" className="toast">
-            {message}
           </div>
         )}
       </Tooltip.Provider>

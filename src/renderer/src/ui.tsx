@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type ReactElement, type ButtonHTMLAttributes } from 'react'
 import { Popover, Dialog, Tooltip } from 'radix-ui'
 import { Check, X } from 'lucide-react'
-import { useData } from './state'
+import { useData, useUI, set, type PendingEdit } from './state'
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & { label: string }
 export function Icon({ label, children, className = '', ...rest }: Props) {
@@ -137,7 +137,97 @@ export function CheckBox({ label, on, change }: { label: string; on: boolean; ch
     </button>
   )
 }
+// Keep failed blur edits outside the page so switching views cannot erase the input.
+export function SavedField({
+  name,
+  label,
+  value,
+  save,
+  limit = 600,
+  className,
+  required,
+  placeholder,
+  number,
+  single
+}: {
+  name: string
+  label: string
+  value: string
+  save: (text: string, base: string) => Promise<boolean>
+  limit?: number
+  className?: string
+  required?: boolean
+  placeholder?: string
+  number?: { min: number; max: number }
+  single?: boolean
+}) {
+  const edit = useUI((s) => s.edits[name])
+  const changed = edit && edit.base !== value && edit.text.trim() !== value
+  const failed = edit?.status === 'failed' || (changed && edit.status !== 'saving')
+  function replace(item?: PendingEdit) {
+    const edits = { ...useUI.getState().edits }
+    if (item) edits[name] = item
+    else delete edits[name]
+    set({ edits })
+  }
+  async function submit() {
+    if (!edit || edit.status === 'saving') return
+    const text = edit.text.trim()
+    if ((required && !text) || text === value) return replace()
+    const pending = { ...edit, status: 'saving' } as const
+    replace(pending)
+    const ok = await save(text, value)
+    if (useUI.getState().edits[name] === pending) replace(ok ? undefined : { ...edit, status: 'failed' })
+  }
+  const props = {
+    className,
+    'aria-label': label,
+    'aria-invalid': !!failed,
+    placeholder,
+    value: edit?.text ?? value,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      replace({ text: e.target.value, base: edit?.base ?? value, status: 'editing' }),
+    onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (number && (!e.target.value || !e.target.validity.valid)) replace()
+      else if (!failed) submit()
+    }
+  }
+  return (
+    <>
+      {number || single ? (
+        <input
+          {...props}
+          type={number ? 'number' : 'text'}
+          {...number}
+          maxLength={number ? undefined : limit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+          }}
+        />
+      ) : (
+        <textarea {...props} maxLength={limit} rows={2} />
+      )}
+      {edit?.status === 'saving' ? (
+        <small role="status">Saving…</small>
+      ) : (
+        failed && (
+          <span className="save-failure" role="alert">
+            {changed ? 'Saved value changed: ' + (value || '(empty)') : 'Not saved'}
+            <button className="soft" type="button" onClick={submit}>
+              {changed ? 'Keep edit' : 'Retry'}
+            </button>
+            <button className="plain" type="button" onClick={() => replace()}>
+              Use saved
+            </button>
+          </span>
+        )
+      )}
+    </>
+  )
+}
+
 export function NumberField({
+  name,
   value,
   save,
   min = 1,
@@ -145,26 +235,19 @@ export function NumberField({
   label
 }: {
   value: number
-  save: (n: number) => void
+  name: string
+  save: (n: number) => Promise<boolean>
   min?: number
   max?: number
   label: string
 }) {
   return (
-    <input
-      key={value}
-      type="number"
-      aria-label={label}
-      min={min}
-      max={max}
-      defaultValue={value}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur()
-      }}
-      onBlur={(e) => {
-        if (!e.target.value || !e.target.validity.valid) e.target.value = String(value)
-        else if (+e.target.value !== value) save(+e.target.value)
-      }}
+    <SavedField
+      name={name}
+      label={label}
+      value={String(value)}
+      number={{ min, max }}
+      save={(v) => save(+v)}
     />
   )
 }

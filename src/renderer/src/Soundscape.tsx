@@ -65,7 +65,11 @@ export function Soundscape() {
             className="play-round"
             aria-label={playing ? 'Pause mix' : 'Play mix'}
             onClick={() =>
-              send({ type: 'audio', playing: !playing, mix: active.length ? mix : { ...mix, Rain: 0.5 } })
+              send({
+                type: 'audio',
+                playing: !playing,
+                mix: active.length ? undefined : { ...mix, Rain: 0.5 }
+              })
             }
           >
             {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}

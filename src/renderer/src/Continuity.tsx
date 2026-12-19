@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { remaining, resumeLink } from '../../domain/clock'
 import { restMinutes, starterProfiles, tracks, type Clock } from '../../shared/model'
-import { isBar, send, timer, time, useData } from './state'
+import { isBar, send, set, timer, time, useData, useUI } from './state'
 import { Icon, Pop } from './ui'
 
 export function ProfilePicker() {
@@ -162,7 +162,10 @@ export function SessionNote() {
   const saved = trip ? trip.result : last?.at === c.elapsed ? last.text : ''
   const [draft, setDraft] = useState<string>()
   const input = useRef<HTMLTextAreaElement>(null)
-  const text = draft ?? saved ?? ''
+  const id = trip?.id ?? c.id + '/' + c.elapsed
+  const failed = useUI((s) => (s.failedNote?.id === id ? s.failedNote : undefined))
+  const text = draft ?? failed?.text ?? saved ?? ''
+  const changed = failed && failed.base !== (saved ?? '')
   const next = tasks.find((t) => t.id === c.taskId)?.next
   const hint = trip ? 'What did you find?' : next || 'Where will you pick up?'
   const link = !trip && saved && resumeLink(saved)
@@ -172,14 +175,15 @@ export function SessionNote() {
         ? { type: 'tripNote', id: trip.id, result: value }
         : { type: 'bookmark', id: c.id, at: c.elapsed, text: value }
     )
-    if (ok && (value === value.trim() || input.current !== document.activeElement))
+    set({ failedNote: ok ? undefined : { id, text: value, base: saved ?? '' } })
+    if (!ok || value === value.trim() || input.current !== document.activeElement)
       setDraft((current) => (current === value ? undefined : current))
   }
   useEffect(() => {
-    if (draft === undefined) return
+    if (draft === undefined || changed) return
     const timeout = setTimeout(() => save(draft), 450)
     return () => clearTimeout(timeout)
-  }, [draft])
+  }, [draft, changed])
   useEffect(() => {
     if (!isBar || trip) return
     return window.attune.notice((n) => {
@@ -208,9 +212,26 @@ export function SessionNote() {
         }}
         onBlur={(e) => {
           e.currentTarget.scrollTop = 0
-          if (draft !== undefined) save(draft)
+          if (draft !== undefined && !changed) save(draft)
         }}
       />
+      {failed && (
+        <span className="save-failure" role="alert">
+          {changed ? 'Saved note changed: ' + (saved || '(empty)') : 'Not saved'}
+          <button className="soft" onClick={() => save(text)}>
+            {changed ? 'Keep edit' : 'Retry'}
+          </button>
+          <button
+            className="plain"
+            onClick={() => {
+              setDraft(undefined)
+              set({ failedNote: undefined })
+            }}
+          >
+            Use saved
+          </button>
+        </span>
+      )}
       {link && last && (
         <Icon
           label={'Open ' + new URL(link).hostname}

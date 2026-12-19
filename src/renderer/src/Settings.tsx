@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { X, LockKeyhole, Download, Plus, ArrowUpRight } from 'lucide-react'
-import { prefs, useData, uid, win, monitor, navigate } from './state'
-import { Seg, NumberField, Switch, Icon } from './ui'
+import { prefs, useUI, useData, uid, win, monitor, navigate } from './state'
+import { Seg, NumberField, SavedField, Switch, Icon } from './ui'
 import { Slider } from './Soundscape'
 import type { Prefs, Rule } from '../../shared/model'
 
@@ -57,6 +57,10 @@ function Rules() {
         Match editors and readers by profile. Netflix, DisneyPlus and PrimeVideo can prompt after a minute.
         Browsers stay unclassified.
       </p>
+      <p>
+        Relevant lasts until detection stops. Task exceptions stay until removed. Manage exclusions in
+        Privacy.
+      </p>
       <h3>Local rules</h3>
       <p>
         Matches part of an app name or title. Title rules take priority. Entertainment can prompt during
@@ -108,7 +112,8 @@ function Rules() {
 }
 export function Settings() {
   const [tab, choose] = useState<(typeof names)[number]>('General')
-  const { prefs: p, detection: d } = useData()
+  const { prefs: p, detection: d, clock } = useData()
+  const unsaved = useUI((s) => !!s.failedNote || Object.keys(s.edits).length > 0)
   function toggle(key: keyof Prefs, label: string) {
     return (
       <Row label={label}>
@@ -121,6 +126,7 @@ export function Settings() {
       <Row label={label}>
         <div className="row">
           <NumberField
+            name={key}
             label={label}
             value={p[key]}
             max={key === 'cycles' ? 12 : 600}
@@ -193,6 +199,7 @@ export function Settings() {
         {tab === 'Notifications' && (
           <>
             {toggle('notify', 'Session notifications')}
+            {p.notify && <p>Windows may silence alerts. Keep the bar visible to see when time is up.</p>}
             {toggle('sound', 'End chime')}
             {toggle('reminders', 'Distraction reminders')}
           </>
@@ -211,17 +218,17 @@ export function Settings() {
             </div>
             <p>
               Local processing only. No screenshots, keystrokes or clipboard data. Detection ends on pause,
-              break, lock or finish.
+              break, lock or finish. Titles stay in memory. App names and times are stored locally,
+              unencrypted, until you clear records in Data.
             </p>
             <h3>Excluded apps</h3>
             <p>Comma-separated app names. Exclusions apply before title analysis.</p>
-            <textarea
-              aria-label="Excluded apps"
-              maxLength={1200}
-              defaultValue={p.exclusions}
-              onBlur={(e) => {
-                if (e.target.value !== p.exclusions) prefs({ exclusions: e.target.value })
-              }}
+            <SavedField
+              name="exclusions"
+              label="Excluded apps"
+              limit={1200}
+              value={p.exclusions}
+              save={(exclusions) => prefs({ exclusions })}
             />
           </>
         )}
@@ -260,15 +267,39 @@ export function Settings() {
         )}
         {tab === 'Data' && (
           <>
-            <Row label="Local records">
-              <button className="soft" onClick={() => win('export')}>
+            <Row label="Backup">
+              <button className="soft" disabled={unsaved} onClick={() => win('backup')}>
+                Save backup
+              </button>
+            </Row>
+            <Row label="Restore from backup or export">
+              <button
+                className="soft"
+                disabled={unsaved || clock.phase !== 'ready'}
+                onClick={() => win('restore')}
+              >
+                Restore
+              </button>
+            </Row>
+            <p>
+              {unsaved
+                ? 'Save or discard pending edits first.'
+                : clock.phase !== 'ready'
+                  ? 'Finish your session before restoring.'
+                  : 'Restore replaces local data. Back up before updating. Older versions can erase newer fields.'}
+            </p>
+            <Row label="Readable copy">
+              <button className="soft" disabled={unsaved} onClick={() => win('export')}>
                 <Download />
                 Export JSON
               </button>
             </Row>
-            <p>Exports include tasks, thoughts, settings and recorded app names.</p>
+            <p>
+              Only backups include an integrity check. Both files contain private notes, settings and recorded
+              app names in plain text.
+            </p>
             <Row label="Reset Attune">
-              <button className="danger" onClick={() => win('erase')}>
+              <button className="danger" disabled={unsaved} onClick={() => win('erase')}>
                 Delete all data
               </button>
             </Row>

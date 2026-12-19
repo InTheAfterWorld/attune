@@ -53,7 +53,12 @@
     "appId": "app.attune.desktop",
     "files": [
       "out/**",
-      "package.json"
+      "package.json",
+      "!node_modules/drizzle-orm/**/*",
+      "!node_modules/zod/**/*",
+      "node_modules/drizzle-orm/package.json",
+      "node_modules/zod/package.json",
+      "node_modules/zod/LICENSE"
     ],
     "extraResources": [
       {

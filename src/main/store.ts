@@ -2,15 +2,29 @@ import { DatabaseSync } from 'node:sqlite'
 import { drizzle } from 'drizzle-orm/node-sqlite'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { eq, sql } from 'drizzle-orm'
-import { defaults, type Data, type Command, duration, starterProfiles } from '../shared/model'
+import {
+  defaults,
+  type Data,
+  type Command,
+  duration,
+  starterProfiles,
+  outcomes,
+  type Outcome
+} from '../shared/model'
 import { pause, ready, control } from '../domain/clock'
 
 const records = sqliteTable('records', { key: text().primaryKey(), body: text({ mode: 'json' }).notNull() })
 function connect(path: string) {
   const client = new DatabaseSync(path)
+  const version = client.prepare('PRAGMA user_version').get()?.user_version
+  if (Number(version) > 1) {
+    client.close()
+    throw Error('Newer Attune database.')
+  }
   client.exec(
     'PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, body TEXT NOT NULL)'
   )
+  if (version === 0) client.exec('PRAGMA user_version = 1')
   return drizzle({ client })
 }
 const collections = ['sessions', 'tasks', 'thoughts', 'blocks'] as const
@@ -38,11 +52,18 @@ export class Store {
     if (d.clock.phase === 'paused') d.clock.recovered = true
     return d
   }
+  restore(d: Data) {
+    this.write(d, undefined, Date.now(), true)
+  }
   save(d: Data, prev?: Data, now = Date.now()) {
+    this.write(d, prev, now, false)
+  }
+  private write(d: Data, prev: Data | undefined, now: number, replaceAll: boolean) {
     const { clock, prefs, mix, presets, profiles } = d
     const saved = structuredClone(clock)
     pause(saved, now)
     this.db.transaction((tx) => {
+      if (replaceAll) tx.delete(records).run()
       function put(key: string, body: unknown) {
         tx.insert(records)
           .values({ key, body })
@@ -116,6 +137,8 @@ export function update(before: Data, a: Command, now: number): Data {
     case 'editTask': {
       const prior = d.tasks.find((t) => t.id === a.id)
       if (!prior) throw Error('Task unavailable.')
+      if (a.expectedNext !== undefined && prior.next !== a.expectedNext && prior.next !== a.patch.next)
+        throw Error('Next step changed. Check the saved value.')
       const task = { ...prior, ...a.patch }
       d.tasks = replace(d.tasks, task)
       if (prior.title !== task.title)
@@ -193,10 +216,7 @@ export function update(before: Data, a: Command, now: number): Data {
       break
     }
     case 'audio':
-      if (a.mix) {
-        d.mix = a.mix
-        if (d.clock.phase === 'ready') delete d.clock.profile
-      }
+      if (a.mix) d.mix = a.mix
       if (a.save) d.presets = [...d.presets.filter((t) => t.name !== a.save), { name: a.save, mix: d.mix }]
       break
     case 'bookmark':
@@ -208,20 +228,69 @@ export function update(before: Data, a: Command, now: number): Data {
       break
     case 'timer':
     case 'select':
+      if (
+        d.clock.draft &&
+        a.type === 'timer' &&
+        ['reset', 'start', 'rest'].includes(a.action) &&
+        !(a.action === 'reset' && a.discardDraft)
+      )
+        throw Error('Save or discard your review first.')
       d.sessions = [...d.sessions]
       control(d, a, now)
       break
+    case 'draft': {
+      const c = d.clock
+      if (c.phase !== 'finished' || c.id !== a.id) throw Error('Session already closed.')
+      const draft = (c.draft ??= {})
+      const { field, value, before } = a
+      const saved = d.tasks.find((t) => t.id === c.taskId)?.next ?? ''
+      const current = draft[field] ?? (field === 'next' ? saved : '')
+      if (field === 'outcome' && value && !outcomes.includes(value as Outcome))
+        throw Error('Invalid outcome.')
+      if (a.resolve !== undefined && (before !== current || a.resolve !== (draft.conflict?.other ?? saved)))
+        throw Error('The other edit changed. Check both values.')
+      if (draft.conflict && a.resolve === undefined) {
+        if (draft.conflict.field === field && draft.conflict.other === before) draft.conflict.other = value
+        else throw Error('Resolve the review conflict first.')
+      } else if (before !== current && current !== value) {
+        draft.conflict = { field, other: value }
+      } else {
+        const resolvingTask = a.resolve !== undefined && !draft.conflict
+        delete draft.conflict
+        if (field === 'outcome') draft.outcome = (value || undefined) as Outcome | undefined
+        if (field === 'progress') draft.progress = value || undefined
+        if (field === 'next') {
+          if (resolvingTask || draft.baseNext === undefined) draft.baseNext = saved
+          if (value === saved) {
+            delete draft.next
+            delete draft.baseNext
+          } else draft.next = value
+        }
+      }
+      if (!draft.outcome && !draft.progress && draft.next === undefined && !draft.conflict) delete c.draft
+      break
+    }
     case 'review': {
       if (d.clock.phase !== 'finished' || d.clock.id !== a.id) throw Error('Session already closed.')
       const session = d.sessions.find((s) => s.id === a.id)
       if (!session) throw Error('Session unavailable.')
-      d.sessions = replace(d.sessions, { ...session, outcome: a.outcome, next: a.next, progress: a.progress })
       const task = d.tasks.find((t) => t.id === session.taskId)
-      if (task)
+      const draft = d.clock.draft
+      const outcome = draft?.outcome ?? a.outcome
+      const progress = draft?.progress?.trim() ?? a.progress
+      const edited = draft?.next?.trim() ?? a.next
+      if (
+        draft?.conflict ||
+        (task && edited !== undefined && edited !== task.next && task.next !== (draft?.baseNext ?? ''))
+      )
+        throw Error('Next step changed. Check the saved value.')
+      const next = edited ?? task?.next
+      d.sessions = replace(d.sessions, { ...session, outcome, next, progress })
+      if (task && (edited !== undefined || outcome === 'Completed'))
         d.tasks = replace(d.tasks, {
           ...task,
-          next: a.next,
-          completed: a.outcome === 'Completed' ? now : task.completed
+          next: edited ?? task.next,
+          completed: outcome === 'Completed' ? now : task.completed
         })
       if (a.takeBreak) control(d, { type: 'timer', action: 'rest', id: a.id }, now)
       else ready(d)

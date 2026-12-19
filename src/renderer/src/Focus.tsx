@@ -16,8 +16,9 @@ import { StartTrip, SessionNote, TripActions, ProfilePicker } from './Continuity
 import { tripLeft, formatTime } from '../../domain/clock'
 import { modes } from '../../shared/model'
 
-import { useData, useUI, useTime, time, timer, monitor, win, navigate, primary, choose } from './state'
-import { Pop, Seg, Icon } from './ui'
+import { useData, useUI, useTime, time, timer, send, monitor, win, navigate, primary, choose } from './state'
+import { useState } from 'react'
+import { Pop, Seg, Icon, Sheet } from './ui'
 import { Landscape } from './Landscape'
 
 import { TaskPicker, Duration, WorkPicker, SoundPicker } from './FocusPickers'
@@ -184,8 +185,9 @@ export function Detection() {
               ) : (
                 <>
                   <p>
-                    Use the foreground app and idle time until pause or finish. App names and usage times stay
-                    on this device. Optional window titles are processed in memory.
+                    Use the active app and idle time until pause or finish. App names and times are saved
+                    locally, unencrypted. Titles stay in memory. Stop here or on the bar. Clear records in
+                    Settings → Data.
                   </p>
                   <button
                     className="menu-item"
@@ -235,6 +237,7 @@ function RecoveryPanel() {
   )
 }
 export function Focus() {
+  const [discardId, confirm] = useState('')
   const { clock: c, detection: v, prefs: p, tasks } = useData()
   const immersive = useUI((s) => s.immersive)
   const ready = c.phase === 'ready'
@@ -286,8 +289,24 @@ export function Focus() {
             {prompt ? <RecoveryPanel /> : <Dial />}
             {(paused || trip) && <SessionNote key={trip?.id ?? c.id + c.elapsed} />}
             {trip ? <TripActions trip={trip} /> : <Controls />}
+            {c.recovered && discardId === c.id && (
+              <Sheet title="Discard session?" close={() => confirm('')}>
+                <p>This will delete the recovered timer and its notes. Your task will stay.</p>
+                <div className="row end">
+                  <button className="plain" onClick={() => confirm('')}>
+                    Cancel
+                  </button>
+                  <button
+                    className="danger"
+                    onClick={() => send({ type: 'timer', id: discardId, action: 'discard' })}
+                  >
+                    Discard
+                  </button>
+                </div>
+              </Sheet>
+            )}
             {c.recovered && (
-              <button className="plain" onClick={() => timer('discard')}>
+              <button className="plain" onClick={() => confirm(c.id)}>
                 <RotateCcw />
                 Discard session
               </button>

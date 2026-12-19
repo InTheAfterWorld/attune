@@ -34,10 +34,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: clamp(15px, 3.2vh, 44px);
   padding: 0 30px 8px;
-  overflow: hidden;
+  overflow: auto;
+}
+.focus-content > * {
+  flex-shrink: 0;
 }
 .focus-modes {
   max-width: 80%;
@@ -480,8 +483,12 @@ body.bar {
   padding: 9px 18px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  overflow: auto;
+  justify-content: safe center;
   animation: enter 0.15s;
+}
+.bar-content > * {
+  flex: none;
 }
 .bar-details {
   display: flex;
@@ -506,9 +513,10 @@ body.bar {
   gap: 6px;
   padding-inline: 12px;
 }
-.bar .toast {
-  width: max-content;
-  bottom: 5px;
+.bar-alert {
+  color: var(--warn);
+  font-size: 13px;
+  padding: 4px 18px;
 }
 .bar .capture {
   gap: 20px;
@@ -663,4 +671,64 @@ button[aria-label='Focus profiles'] span {
     gap: 9px;
     --diameter: 205px;
   }
+}
+.review-conflict {
+  color: var(--warn);
+  font-size: 13px;
+}
+.review-conflict p {
+  max-height: 68px;
+  overflow: auto;
+}
+@media (max-width: 790px) {
+  .focus-modes { max-width: 100%; }
+  .focus-modes .seg button { padding-inline: 12px; }
+  .focus-footer { padding-inline: 6px; }
+  .focus-footer .plain { padding-inline: 5px; }
+  .focus-footer .plain:has(.ellipsis) { max-width: 130px; }
+}
+@media (max-height: 589px) {
+  .focus-content, .focus-content.noted {
+    gap: 6px;
+    --diameter: clamp(142px, calc(100vh - 250px), 245px);
+  }
+  .focus-screen { grid-template-rows: minmax(0, 1fr) 44px; }
+  .focus-footer { height: 44px; }
+  .focus-content .review { padding: 9px 16px; gap: 7px; }
+}
+@media (max-height: 420px) {
+  .focus-content, .focus-content.noted { --diameter: clamp(132px, calc(100vh - 232px), 176px); }
+  .focus-content { gap: 3px; }
+  .focus-modes { height: 36px; }
+  .focus-content .phase { top: 18%; }
+  .focus-content .dial-detail { bottom: 15%; }
+  .focus-content .session-note textarea { max-height: 40px; }
+}
+@media (max-height: 375px) {
+  .focus-content:has(> .dial, > .recovery-panel) {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 390px);
+    align-content: safe center;
+    justify-items: center;
+    padding-inline: 8px;
+    gap: 6px;
+    --diameter: 156px;
+  }
+  .focus-content > .dial {
+    grid-area: 1 / 1 / span 4;
+  }
+  .focus-content:has(.recovery-panel) > :is(.task-name, .taskpick) {
+    grid-area: 1 / 1;
+    align-self: end;
+  }
+  .focus-content:has(.recovery-panel) .controls,
+  .focus-content:has(.recovery-panel) .session-note {
+    grid-column: 2;
+  }
+  .recovery-panel { display: contents; }
+  .recovery-panel .medium-time { grid-area: 2 / 1; align-self: start; }
+  .focus-content .recovery { grid-area: 1 / 2 / span 2; gap: 6px; padding: 8px; }
+  .focus-content .review { gap: 4px; padding: 4px 12px; }
+  .focus-content .review input,
+  .focus-content .outcomes button { min-height: 30px; padding-block: 4px; }
 }

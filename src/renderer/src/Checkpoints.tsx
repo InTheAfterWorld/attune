@@ -1,19 +1,46 @@
 import { useState } from 'react'
 import { Coffee, CornerUpLeft, X } from 'lucide-react'
-import { outcomes, restMinutes, type Outcome } from '../../shared/model'
+import { outcomes, restMinutes } from '../../shared/model'
 import { useData, timer, monitor, send, win, isBar, span } from './state'
-import { Icon } from './ui'
+import { Icon, Sheet } from './ui'
 
 export function Review() {
   const data = useData()
   const { clock: c, sessions, tasks } = data
   const task = tasks.find((t) => t.id === c.taskId)
-  const [outcome, chooseOutcome] = useState<Outcome>()
-  const [next, setNext] = useState(task?.next ?? '')
-  const [progress, setProgress] = useState('')
+  const draft = c.draft
+  const saved = task?.next ?? ''
+  const { outcome, progress = '', next = saved } = draft ?? {}
+  const [discard, confirm] = useState(false)
+  const [pending, setPending] = useState<{ field: string; value: string }>()
+  const conflict =
+    draft?.conflict ??
+    (draft?.baseNext !== undefined && saved !== draft.baseNext && next.trim() !== saved
+      ? { field: 'next' as const, other: saved }
+      : undefined)
+  const fields = { progress, next, outcome: outcome ?? '' }
+  async function edit(field: 'progress' | 'next' | 'outcome', value: string, resolve = false) {
+    const before = pending?.field === field ? pending.value : fields[field]
+    const change = { field, value }
+    setPending(change)
+    await send({
+      type: 'draft',
+      id: c.id,
+      field,
+      before,
+      value,
+      resolve: resolve ? conflict?.other : undefined
+    })
+    setPending((current) => (current === change ? undefined : current))
+  }
+  async function skip() {
+    if (await send({ type: 'timer', id: c.id, action: 'reset', discardDraft: discard })) {
+      if (isBar) win('collapse')
+    }
+  }
   const rest = restMinutes(data)
   async function save(takeBreak = false) {
-    if (await send({ type: 'review', id: c.id, outcome, next, progress, takeBreak })) {
+    if (!conflict && (await send({ type: 'review', id: c.id, takeBreak }))) {
       if (isBar) win('collapse')
     }
   }
@@ -24,23 +51,31 @@ export function Review() {
           {sessions.find((s) => s.id === c.id)?.completed ? 'Session complete' : 'Session ended'} ·{' '}
           {span(c.elapsed)}
         </span>
-        <Icon
-          label="Skip"
-          onClick={() => {
-            timer('reset')
-            if (isBar) win('collapse')
-          }}
-        >
+        <Icon label="Skip" onClick={() => (draft ? confirm(true) : skip())}>
           <X />
         </Icon>
       </div>
+      {discard && (
+        <Sheet title="Discard review?" close={() => confirm(false)}>
+          <p>Your time will be kept. Unsaved review notes will be lost.</p>
+          <div className="row end">
+            <button className="plain" onClick={() => confirm(false)}>
+              Cancel
+            </button>
+            <button className="danger" onClick={skip}>
+              Discard review
+            </button>
+          </div>
+        </Sheet>
+      )}
       <h2 className="ellipsis">{c.title || 'Open focus'}</h2>
       <div className="row outcomes">
         {outcomes.map((o) => (
           <button
             key={o}
             aria-pressed={o === outcome}
-            onClick={() => chooseOutcome(outcome === o ? undefined : o)}
+            disabled={!!draft?.conflict}
+            onClick={() => edit('outcome', outcome === o ? '' : o)}
           >
             {o}
           </button>
@@ -50,25 +85,42 @@ export function Review() {
         aria-label="Progress"
         placeholder={outcome === 'Blocked' ? 'What got in the way?' : 'What changed?'}
         maxLength={600}
-        value={progress}
-        onChange={(e) => setProgress(e.target.value)}
+        value={pending?.field === 'progress' ? pending.value : progress}
+        readOnly={!!draft?.conflict}
+        onChange={(e) => edit('progress', e.target.value)}
       />
       <input
         aria-label="Next step"
         placeholder="Next step"
         maxLength={600}
-        value={next}
-        onChange={(e) => setNext(e.target.value)}
+        value={pending?.field === 'next' ? pending.value : next}
+        readOnly={!!draft?.conflict}
+        onChange={(e) => edit('next', e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) save()
         }}
       />
+      {conflict && (
+        <div className="review-conflict" role="alert">
+          <p className="wrap">
+            {draft?.conflict ? 'Other edit' : 'Saved next step'} · {conflict.other || '(empty)'}
+          </p>
+          <div className="row">
+            <button className="soft" onClick={() => edit(conflict.field, conflict.other, true)}>
+              {draft?.conflict ? 'Use other edit' : 'Use saved'}
+            </button>
+            <button className="plain" onClick={() => edit(conflict.field, fields[conflict.field], true)}>
+              Keep draft
+            </button>
+          </div>
+        </div>
+      )}
       <div className="row between">
-        <button className="plain" onClick={() => save(true)}>
+        <button className="plain" disabled={!!conflict} onClick={() => save(true)}>
           <Coffee />
           Break · {rest} min
         </button>
-        <button className="primary" onClick={() => save()}>
+        <button className="primary" disabled={!!conflict} onClick={() => save()}>
           Done
         </button>
       </div>
@@ -105,7 +157,11 @@ export function Recovery() {
           Return
         </button>
         {v.on && v.app && v.seconds > 0 ? (
-          <button className="soft" onClick={() => monitor('correct')}>
+          <button
+            className="soft"
+            title="For this match until detection stops"
+            onClick={() => monitor('correct')}
+          >
             Relevant
           </button>
         ) : (

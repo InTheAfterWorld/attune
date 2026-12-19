@@ -50,6 +50,7 @@ export function pause(c: Clock, now: number) {
 export function ready(data: Data) {
   const c = data.clock
   const task = data.tasks.find((t) => t.id === c.taskId && !t.completed)
+  delete c.draft
   delete c.entries
   delete c.trip
   Object.assign(c, {

@@ -15,7 +15,8 @@ import {
 } from 'electron'
 import { extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { writeFile } from 'node:fs/promises'
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { encodeBackup, parseBackup } from './backup'
 import {
   commandSchema,
   defaults,
@@ -45,6 +46,7 @@ let data = defaults(),
   serial = 0,
   playing = false,
   quitting = false
+const pendingEdits = new Set<BrowserWindow>()
 let errors: string[] = []
 let stopReader: (() => void) | undefined
 let epoch = Date.now() - performance.now()
@@ -138,13 +140,34 @@ function startReader(titles: boolean) {
     throw Error('Window detection unavailable.')
   }
 }
+function windowLimits(area: Electron.Rectangle) {
+  // Fractional scaling can round a frameless window up by a physical pixel.
+  const width = area.width - 2
+  const height = area.height - 2
+  return { width, height, minWidth: Math.min(790, width), minHeight: Math.min(600, height) }
+}
+function fitMain() {
+  if (!main || main.isDestroyed() || main.isFullScreen() || main.isMinimized()) return
+  const b = main.getBounds()
+  const area = screen.getDisplayMatching(b).workArea
+  const limits = windowLimits(area)
+  main.setMinimumSize(limits.minWidth, limits.minHeight)
+  if (main.isMaximized()) return
+  const width = Math.min(b.width, limits.width)
+  const height = Math.min(b.height, limits.height)
+  const x = Math.max(area.x, Math.min(b.x, area.x + area.width - width))
+  const y = Math.max(area.y, Math.min(b.y, area.y + area.height - height))
+  if (b.width !== width || b.height !== height || b.x !== x || b.y !== y)
+    main.setBounds({ x, y, width, height })
+}
 function snap() {
   if (snapping || bar.isDestroyed()) return
   const b = bar.getBounds(),
     area = screen.getDisplayMatching(b).workArea
   const fit = (x: number, start: number, size: number, len: number) => {
-    if (x < start + 20) return start + 8
-    if (x + len > start + size - 20) return start + size - len - 8
+    const margin = Math.max(0, Math.min(8, Math.floor((size - len) / 2)))
+    if (x < start + 20) return start + margin
+    if (x + len > start + size - 20) return start + size - len - margin
     return x
   }
   const x = fit(b.x, area.x, area.width, b.width),
@@ -164,7 +187,7 @@ function positionBar() {
 }
 function sizeBar(open: boolean) {
   expanded = open
-  const height = open ? 300 : 68
+  const height = open ? Math.min(300, screen.getDisplayMatching(bar.getBounds()).workArea.height - 2) : 68
   // Frame-free windows can keep the old native minimum after expansion.
   // Unlock both limits for the transition, then pin them to the new size.
   bar.setMinimumSize(384, 68)
@@ -255,7 +278,11 @@ function menu() {
       { label: 'Toggle Attune Bar', click: toggleBar },
       { label: 'Capture a thought', click: capture },
       { type: 'separator' },
-      { label: action.slice(0, 1).toUpperCase() + action.slice(1), click: () => runTimer(action) },
+      {
+        enabled: phase !== 'finished',
+        label: action.slice(0, 1).toUpperCase() + action.slice(1),
+        click: () => runTimer(action)
+      },
       {
         label: 'End session',
         enabled: phase === 'running' || phase === 'paused',
@@ -343,19 +370,35 @@ function deadline() {
   if (data.prefs.sound) notice(main, 'chime')
   notify(wasBreak ? 'Break complete' : 'Session complete')
 }
+const notificationError = 'System notifications unavailable. Keep the bar visible for timers.'
 function notify(body: string) {
-  if (data.prefs.notify && !testing && Notification.isSupported()) {
+  if (!data.prefs.notify || testing) return
+  const unavailable = () => {
+    if (!quitting && data.prefs.notify && !errors.includes(notificationError)) problem(notificationError)
+  }
+  try {
+    if (!Notification.isSupported()) return unavailable()
     const n = new Notification({
       title: 'Attune',
       body,
       silent: true,
       icon
     })
-    n.on('click', () => {
+    n.once('failed', unavailable)
+    n.once('show', () => {
+      if (errors.includes(notificationError)) {
+        errors = errors.filter((e) => e !== notificationError)
+        publish()
+      }
+    })
+    n.once('click', () => {
+      if (quitting || main.isDestroyed()) return
       showMain()
       notice(main, main.isFullScreen() ? 'immersive' : 'focus')
     })
     n.show()
+  } catch {
+    unavailable()
   }
 }
 function apply(a: Command) {
@@ -397,6 +440,12 @@ function apply(a: Command) {
   if (a.type === 'timer' && a.id !== data.clock.id) return
   const prev = data
   const next = update(prev, a, now())
+  // A single session draft is shared by both windows and saved at the next checkpoint.
+  if (a.type === 'draft') {
+    data = next
+    publish()
+    return
+  }
   if (
     (a.type === 'timer' && ['pause', 'finish', 'discard', 'restart'].includes(a.action)) ||
     (a.type === 'prefs' &&
@@ -414,6 +463,7 @@ function apply(a: Command) {
     engine.changeIntention()
     closeReminder()
   }
+  if (a.type === 'prefs' && a.patch.notify === false) errors = errors.filter((e) => e !== notificationError)
   if (a.type === 'audio' && a.playing !== undefined) playing = a.playing
   if (
     a.type === 'prefs' &&
@@ -461,15 +511,67 @@ async function windowAction(w: BrowserWindow, action: WindowAction) {
     case 'quit':
       app.quit()
       break
+    case 'backup':
     case 'export': {
       if (w !== main) return
       const { canceled, filePath } = await dialog.showSaveDialog(main, {
-        defaultPath: 'Attune.json',
+        defaultPath: action === 'backup' ? 'Attune-backup.json' : 'Attune.json',
         filters: [{ name: 'JSON', extensions: ['json'] }]
       })
       if (canceled || !filePath) return
       if (extname(filePath).toLowerCase() !== '.json') throw Error('Choose a .json file.')
-      await writeFile(filePath, JSON.stringify({ version: 1, ...data }, null, 2), { mode: 0o600 })
+      const temp = filePath + '.' + crypto.randomUUID() + '.tmp'
+      try {
+        const content = encodeBackup(data, now(), action === 'export')
+        await writeFile(temp, content, { mode: 0o600, flag: 'wx', flush: true })
+        await rename(temp, filePath)
+      } catch {
+        await unlink(temp).catch(() => {})
+        throw Error('Could not write the file. Your local data is unchanged.')
+      }
+      if (action === 'backup') notice(main, 'backedUp')
+      break
+    }
+    case 'restore': {
+      if (w !== main) throw Error('Use the main window.')
+      if (data.clock.phase !== 'ready') throw Error('Finish the current session first.')
+      const original = data
+      const { canceled, filePaths } = await dialog.showOpenDialog(main, {
+        title: 'Restore an Attune backup or export',
+        properties: ['openFile'],
+        filters: [{ name: 'Attune JSON', extensions: ['json'] }]
+      })
+      if (canceled || !filePaths[0]) return
+      const contents = await readFile(filePaths[0], 'utf8').catch(() => {
+        throw Error('Could not read the file. Your data is unchanged.')
+      })
+      const copy = parseBackup(contents)
+      const choice = await dialog.showMessageBox(main, {
+        type: 'warning',
+        buttons: ['Cancel', 'Replace data'],
+        defaultId: 0,
+        cancelId: 0,
+        message: 'Replace all local Attune data?',
+        detail: `Restore ${copy.tasks.length} tasks and ${copy.sessions.length} sessions, including settings and shortcuts. Back up your current data first. This cannot be undone.`
+      })
+      if (choice.response !== 1) return
+      if (data !== original || data.clock.phase !== 'ready' || pendingEdits.size || quitting)
+        throw Error('Data changed. Start the restore again.')
+      try {
+        store.restore(copy)
+      } catch {
+        throw Error('Restore failed. Your data is unchanged.')
+      }
+      playing = false
+      // Collapsing snapshots the outgoing bar position. Do it before installing the backup.
+      hideBar()
+      lastSaved = data = copy
+      errors = errors.filter((e) => e.startsWith('Tray'))
+      positionBar()
+      shortcuts()
+      menu()
+      notice(main, 'restored')
+      publish()
       break
     }
     case 'erase':
@@ -501,6 +603,8 @@ async function windowAction(w: BrowserWindow, action: WindowAction) {
   }
 }
 function create(isBar: boolean) {
+  const area = screen.getPrimaryDisplay().workArea
+  const limits = windowLimits(area)
   const win = new BrowserWindow({
     title: isBar ? 'Attune Bar' : 'Attune',
     icon,
@@ -522,7 +626,12 @@ function create(isBar: boolean) {
           transparent: true,
           hasShadow: false
         }
-      : { width: 1180, height: 790, minWidth: 790, minHeight: 600, backgroundColor: '#151818' }),
+      : {
+          ...limits,
+          width: Math.min(1180, limits.width),
+          height: Math.min(790, limits.height),
+          backgroundColor: '#151818'
+        }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -605,7 +714,13 @@ async function boot() {
       publish()
     }
   })
-  screen.on('display-removed', snap).on('display-metrics-changed', snap)
+  const refit = () => {
+    fitMain()
+    sizeBar(expanded)
+  }
+  main.on('moved', fitMain).on('restore', fitMain).on('unmaximize', fitMain)
+  screen.on('display-removed', refit).on('display-metrics-changed', refit)
+  fitMain()
   positionBar()
   ipcMain.handle('snapshot', (e) => {
     trusted(e)
@@ -616,6 +731,11 @@ async function boot() {
     const parsed = commandSchema.safeParse(value)
     if (!parsed.success) throw Error('Check your input.')
     const a = parsed.data
+    if (a.type === 'unsaved') {
+      if (a.pending) pendingEdits.add(w)
+      else pendingEdits.delete(w)
+      return
+    }
     if (w === bar && (a.type === 'prefs' || (a.type === 'monitor' && ['allow', 'titles'].includes(a.action))))
       throw Error('Use the main window.')
     if (a.type === 'window') return windowAction(w, a.action)
@@ -649,24 +769,46 @@ async function boot() {
     if (data.clock.phase === 'running') deadline()
   }, 250)
   setInterval(() => {
-    if (data.clock.phase === 'running' || errors.includes(saveError)) checkpoint()
+    if (
+      data.clock.phase === 'running' ||
+      data.clock.draft !== lastSaved?.clock.draft ||
+      errors.includes(saveError)
+    )
+      checkpoint()
   }, 12000)
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => main && showMain())
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    if (lastSaved) checkpoint()
+    // Ask before Electron destroys either window, so Cancel preserves the bar too.
+    if (pendingEdits.size || errors.includes(saveError)) {
+      showMain()
+      const discard = dialog.showMessageBoxSync(main, {
+        type: 'warning',
+        buttons: ['Cancel', 'Discard and quit'],
+        defaultId: 0,
+        cancelId: 0,
+        message: 'Quit without saving your latest changes?'
+      })
+      if (discard !== 1) return event.preventDefault()
+    }
     quitting = true
     stop()
     globalShortcut.unregisterAll()
-    if (lastSaved) checkpoint()
   })
   app.on('will-quit', () => store?.close())
   app
     .whenReady()
     .then(boot)
-    .catch(() => {
-      dialog.showErrorBox('Attune', 'Could not open Attune. Check local storage.')
+    .catch((e) => {
+      dialog.showErrorBox(
+        'Attune',
+        e.message === 'Newer Attune database.'
+          ? 'This database needs a newer version of Attune. Open it with the version that created it.'
+          : 'Could not open Attune. Check local storage.'
+      )
       app.quit()
     })
 }

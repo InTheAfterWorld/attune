@@ -94,3 +94,28 @@ it('accepts only the first review from either window and starts the due break at
   expect(saved.sessions[0].outcome).toBe('Completed')
   expect(saved.tasks[0].next).toBe('')
 })
+
+it('holds both concurrent draft edits and blocks stale next-step writes in either direction', () => {
+  let d = defaults()
+  d.tasks = [task]
+  d = update(d, { type: 'timer', action: 'start', taskId: 'a', id: d.clock.id }, 1000)
+  const { id } = d.clock
+  d = update(d, { type: 'timer', action: 'finish', id }, 2000)
+  const edit = { type: 'draft', id, field: 'next', before: '', value: 'First' } as const
+  d = update(d, edit, 2100)
+  d = update(d, { ...edit, value: 'Second' }, 2200)
+  expect(d.clock.draft).toMatchObject({ next: 'First', conflict: { other: 'Second' } })
+  const done = { type: 'review', id } as const
+  expect(() => update(d, done, 2300)).toThrow()
+  expect(() => update(d, { ...edit, resolve: 'Stale', before: 'First' }, 2350)).toThrow()
+  d = update(d, { ...edit, resolve: 'Second', before: 'First', value: 'Second' }, 2400)
+  d = update(d, { type: 'editTask', id: 'a', patch: { next: 'Saved' } }, 2500)
+  expect(() => update(d, done, 2600)).toThrow()
+  d = update(d, { ...edit, resolve: 'Saved', before: 'Second', value: 'Second' }, 2700)
+  d = update(d, done, 2800)
+  expect(() =>
+    update(d, { type: 'editTask', id: 'a', expectedNext: 'Saved', patch: { next: 'Old' } }, 2900)
+  ).toThrow()
+  expect(d.tasks[0].next).toBe('Second')
+  expect(d.clock.draft).toBeUndefined()
+})

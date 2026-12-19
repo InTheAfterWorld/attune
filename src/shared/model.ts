@@ -15,12 +15,12 @@ export const workModes = ['Digital', 'Study', 'Reading', 'Offline'] as const
 export type Mode = (typeof modes)[number]
 export type Work = (typeof workModes)[number]
 export type Track = (typeof tracks)[number]
-const id = z.string().min(1).max(80)
-const title = z.string().trim().min(1).max(200)
-const note = z.string().trim().max(600)
-const minutes = z.int().min(1).max(600)
-const epoch = z.int().nonnegative().max(8640000000000000)
-const taskSchema = z.strictObject({
+export const id = z.string().min(1).max(80)
+export const title = z.string().trim().min(1).max(200)
+export const note = z.string().trim().max(600)
+export const minutes = z.int().min(1).max(600)
+export const epoch = z.int().nonnegative().max(8640000000000000)
+export const taskSchema = z.strictObject({
   id,
   title,
   priority: z.int().min(0).max(3),
@@ -32,7 +32,7 @@ const taskSchema = z.strictObject({
   subtasks: z.array(z.strictObject({ title, done: z.boolean() })).max(100)
 })
 export type Task = z.infer<typeof taskSchema>
-const blockSchema = z.strictObject({
+export const blockSchema = z.strictObject({
   id,
   taskId: id.nullable(),
   title,
@@ -44,7 +44,7 @@ export const outcomes = ['Completed', 'Partial', 'Blocked'] as const
 export type Outcome = (typeof outcomes)[number]
 export const mixSchema = z.record(z.enum(tracks), z.number().min(0).max(1))
 export type Mix = z.infer<typeof mixSchema>
-const prefsSchema = z.strictObject({
+export const prefsSchema = z.strictObject({
   dark: z.boolean(),
   closeToTray: z.boolean(),
   compactNav: z.boolean(),
@@ -121,7 +121,21 @@ export interface Session extends Selection {
   next?: string
   completed: boolean
 }
+const rawNote = z.string().max(600)
+export const draftSchema = z.strictObject({
+  next: rawNote.optional(),
+  baseNext: note.optional(),
+  progress: rawNote.optional(),
+  outcome: z.enum(outcomes).optional(),
+  conflict: z
+    .strictObject({
+      field: z.enum(['progress', 'next', 'outcome']),
+      other: rawNote
+    })
+    .optional()
+})
 export interface Clock extends Selection {
+  draft?: z.infer<typeof draftSchema>
   profile?: string
   entries?: Entry[]
   trip?: { id: string; goal: string; at: number; until: number; due?: boolean; result?: string }
@@ -191,16 +205,20 @@ const windowAction = z.enum([
   'collapse',
   'fullscreen',
   'export',
+  'backup',
+  'restore',
   'erase',
   'quit'
 ])
 export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('window'), action: windowAction }),
+  z.strictObject({ type: z.literal('unsaved'), pending: z.boolean() }),
   z.strictObject({ type: z.literal('prefs'), patch: prefsSchema.partial() }),
   z.strictObject({ type: z.literal('task'), task: taskSchema }),
   z.strictObject({
     type: z.literal('editTask'),
     id,
+    expectedNext: note.optional(),
     patch: taskSchema.omit({ id: true, subtasks: true }).partial()
   }),
   z.strictObject({
@@ -235,15 +253,24 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('timer'),
     id,
+    discardDraft: z.boolean().optional(),
     action: z.enum(['start', 'pause', 'resume', 'finish', 'extend', 'rest', 'reset', 'discard', 'restart']),
     taskId: id.nullable().optional(),
     minutes: minutes.optional()
   }),
   z.strictObject({
+    type: z.literal('draft'),
+    id,
+    field: z.enum(['progress', 'next', 'outcome']),
+    before: rawNote,
+    value: rawNote,
+    resolve: rawNote.optional()
+  }),
+  z.strictObject({
     type: z.literal('review'),
     id,
     outcome: z.enum(outcomes).optional(),
-    next: note,
+    next: note.optional(),
     progress: note.optional(),
     takeBreak: z.boolean().optional()
   }),
@@ -261,7 +288,8 @@ export const commandSchema = z.discriminatedUnion('type', [
 ])
 export type Command = z.infer<typeof commandSchema>
 export type WindowAction = z.infer<typeof windowAction>
-export type Notice = 'pauseNote' | 'capture' | 'chime' | 'focus' | 'immersive' | 'closeCapture'
+export type Notice =
+  'backedUp' | 'restored' | 'pauseNote' | 'capture' | 'chime' | 'focus' | 'immersive' | 'closeCapture'
 export interface Bridge {
   send: (cmd: Command) => Promise<void>
   read: () => Promise<Snapshot>
