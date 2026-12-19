@@ -2,7 +2,7 @@ name: Desktop checks
 
 on:
   push:
-    branches: [main, codex/attune-prototype]
+    branches: [main, codex/attune-prototype, codex/attune-windows-regression]
     paths-ignore: ['docs/**', '*.md']
   pull_request:
     paths-ignore: ['docs/**', '*.md']
