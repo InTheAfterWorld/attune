@@ -215,12 +215,20 @@ test('backup and JSON restore validate, confirm and replace atomically across re
     await click(p, 'Done')
     await click(p, 'Settings')
     await click(p, 'Data')
+    const nativeBarPosition = () =>
+      a.app.evaluate(({ BrowserWindow }) => {
+        const bar = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('#bar'))!
+        const { x, y } = bar.getBounds()
+        return { x, y }
+      })
     const moveBar = async (x: number) => {
       await app.evaluate(({ BrowserWindow }, x) => {
-        BrowserWindow.getAllWindows()
-          .find((w) => w.webContents.getURL().endsWith('#bar'))!
-          .setPosition(x, 100)
+        const bar = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('#bar'))!
+        bar.setPosition(x, 100)
+        // On Windows setPosition does not end an interactive drag (WM_EXITSIZEMOVE).
+        if (process.platform === 'win32') bar.emit('moved')
       }, x)
+      await expect.poll(nativeBarPosition).toEqual({ x, y: 100 })
       await expect.poll(async () => (await read(p)).barPosition?.x).toBe(x)
     }
     await click(p, 'Show Attune Bar')
@@ -251,6 +259,7 @@ test('backup and JSON restore validate, confirm and replace atomically across re
     await expect.poll(async () => (await read(p)).thoughts).toHaveLength(0)
     expect(stored(dir, 'sessions').entries[0].text).toBe('Saved note')
     expect((await read(b)).barPosition).toEqual(original.barPosition)
+    await expect.poll(nativeBarPosition).toEqual({ x: 120, y: 100 })
     await p.evaluate(() => window.attune.send({ type: 'capture', text: 'Remove' }))
     await pick('export.json')
     await action('restore')
@@ -262,6 +271,7 @@ test('backup and JSON restore validate, confirm and replace atomically across re
     expect(after.sessions).toEqual(original.sessions)
     expect(after.prefs).toEqual(original.prefs)
     expect(after.barPosition).toEqual(original.barPosition)
+    await expect.poll(nativeBarPosition).toEqual({ x: 120, y: 100 })
     expect(after.detection.on).toBe(false)
     expect(after.playing).toBe(false)
   } finally {
