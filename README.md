@@ -1,61 +1,98 @@
-# Attune
+# Attune — A quiet workspace for focused work.
 
-A desktop focus timer with a floating control bar, local task planning and a sound mixer. The first launch is empty. No account or API key is required.
+Plan your tasks, stay focused, and pick up where you left off.
 
-[View the screenshot gallery](docs/screenshots/README.md)
+Attune runs offline on Windows 11 x64. No account is required. Focus detection is off by default.
 
-## Windows 11 x64
+![Focus with a 25-minute Pomodoro ready for a field guide task](docs/screenshots/focus.png)
 
-Extract the entire Windows ZIP into a folder and open `Attune.exe`. The prototype is unsigned. Keep the executable and the other extracted files together. App data lives in the current user's Electron profile, separate from the executable.
+## Get the Windows beta
 
-The ZIP does not install a Start menu shortcut. Windows may suppress notifications even when enabled in Attune. Keep the Attune Bar visible if you rely on timer alerts.
+**v0.3.0-beta.1 is in preparation.** Look for the first public beta on [GitHub Releases](https://github.com/InTheAfterWorld/attune/releases) once published. Already using Attune? [Back up before updating](#backups-and-updates).
 
-## Run from source
+1. Download `Attune-0.3.0-beta.1-windows-x64.zip` and `SHA256SUMS.txt` from the same release. GitHub's source archives don't include the app.
+2. Open PowerShell in the download folder. Compare the full hash with the ZIP entry in the checksum file. Stop if they differ.
 
-Use Node.js 24 and npm.
+   ```powershell
+   Get-FileHash .\Attune-0.3.0-beta.1-windows-x64.zip -Algorithm SHA256 | Select-Object -ExpandProperty Hash
+   Get-Content .\SHA256SUMS.txt
+   ```
 
-```sh
-npm ci
-npm run dev
-```
+3. Right-click the ZIP, select **Extract All** and choose a new writable folder. Keep the files together. Open **Attune.exe** as a regular user.
 
-For an optimized local build, run `npm run build` followed by `npm start`. To package Windows x64, run `npm run package:win`. The ZIP is written to `release/`.
+This beta is **unsigned**. Windows SmartScreen may warn about an unknown publisher. A matching hash checks file integrity but cannot verify the publisher. Keep Windows protections enabled. If Windows blocks the app or you have doubts about its source, stop.
 
-## Daily use
+## Try a session
 
-- **Focus** — Choose a task or start immediately. Select the time to change the duration. The ring tracks remaining time or the current stopwatch minute. Finish to record progress, add a next step or start a break.
-- **Pause & Resume** — Pause from either window or press `Ctrl+Alt+Space` during focus to open the bar and write a resume note. Press Enter to save. A web address in the note gets an open-link button. Resume keeps the task and remaining time. Restarting Attune restores the last saved position paused.
-- **Side trip** — During focus, enter a question to look up. The five-minute reminder uses active focus time and pauses with the session. Record an optional answer, then choose **Back to task** or add five minutes. The focus deadline takes precedence. Use Capture for unrelated ideas.
-- **Profiles** — Choose Coding, Reading or Writing, or save the current mode, duration, work mode, break and mix. A profile sets sound levels without starting playback or granting detection access. Pomodoro long breaks still use Timer settings.
-- **Progress** — On finish, record progress or a blocker and a next step. Open a task for its history or choose **Insights → Day** for the daily recap. **Continue** starts a new interval on the open task.
-- **Attune Bar** — Press `Ctrl+Shift+B`. Drag the ring to reposition the bar. Click the title or chevron to expand. The shield stops active detection.
-- **Capture** — Press `Ctrl+Shift+Space` and save with Enter. Review thoughts in Tasks under Parking lot. Escape cancels.
-- **Tasks** — Press `Ctrl+N` to add a task. Select a row for details, use F2 to rename, or right-click to schedule it. Drop a task before another to reorder.
-- **Calendar** — Click the grid to schedule. Drag blocks in 15-minute increments. Select a block to edit its duration. Narrow amber tracks mark recorded sessions.
-- **Soundscape** — Toggle tracks, set individual levels and save a mix. Playback continues across views. Restarting the app restores levels with playback stopped.
-- **Navigation** — Use `Ctrl+1` through `Ctrl+6` to switch views. F11 enters immersive focus. Escape exits. Closing the main window normally leaves Attune in the tray. Use Quit Attune to exit.
+1. In **Tasks**, add a task and a next step. Right-click the task and choose **Schedule** to plan a block in **Calendar**. Drag blocks in 15-minute steps.
+2. In **Focus**, pick a task or start without one. Choose Pomodoro, Countdown, Stopwatch or Deep Work. Click the digits to set a timed session’s duration. Optionally save the timer, work mode, break length and sound mix under **Profiles**. Choose **Start focus**.
+3. Press `Ctrl+Shift+B` to bring up the **Attune Bar** over your work. Drag its ring to move it. Click its title to expand. In **Soundscape**, mix up to eight tracks and save a preset.
+4. For an interruption, press `Ctrl+Alt+Space`, type where to resume and press Enter. For a quick lookup, choose **Side trip**. It counts toward focus time and reminds you after five active minutes unless focus ends first. For unrelated ideas, use **Capture** and revisit **Tasks → Parking lot**.
+5. Finish the session, record progress or a blocker and leave a next step. Choose **Done** or take a break. In **Insights → Day**, select **Continue** beside an unfinished task to start a new interval.
 
-## Local data and permissions
+Closing the main window normally leaves Attune running in the system tray. Use the tray menu or **Settings → General → Quit Attune** to exit. A running timer reopens paused at its last save. Audio and detection start off.
 
-Detection is off by default. On Windows, start a session, then choose **Detection off** in Focus. Grant app-only access or explicitly include titles. The grant ends on pause, break, lock, sleep, session end, closing the bar or changing rules or exclusions. A new interval requires a new grant. No title history, screenshot capture, clipboard collection, keystroke logging or AI service is included.
+![Attune Bar expanded to show the timer and session controls](docs/screenshots/bar.png)
 
-Optional starter rules recognize selected editors, readers and streaming apps. A browser alone is insufficient evidence. Entertainment rules can prompt without recent input. Side trips suspend distraction prompts while preserving the current grant. **Off track** works even with detection disabled.
+| Tasks | Calendar |
+| --- | --- |
+| ![Tasks with a next step and subtasks](docs/screenshots/tasks.png) | ![Calendar comparing scheduled blocks and recorded focus](docs/screenshots/calendar.png) |
+| **Soundscape** | **Insights** |
+| ![Soundscape mixing rain and forest sounds](docs/screenshots/soundscape.png) | ![Insights with weekly focus totals and session history](docs/screenshots/insights.png) |
 
-Choose **Relevant** to correct this exact app (and title if shared). Each correction lasts until detection stops. **Always allow this app for this task** saves the exact app name for the selected task and ends the current grant. Remove it under **Settings → Focus Detection**.
+These [Electron screenshots](docs/screenshots/README.md) use sample data on a virtual Linux display. Your first workspace starts empty.
 
-The local SQLite database is unencrypted. It includes notes, links, answers and, for authorized sessions, app names and estimated usage times. **Settings → Data** can save a checked backup, export readable JSON, restore either file or delete local records. Both files are unencrypted. Protect them and only open links you trust.
+## Keyboard shortcuts
 
-Before switching versions, save a backup outside the application folder. Restore replaces all local records and settings after confirmation. A running timer is restored paused. Old JSON exports can only recover the time already recorded in the file. Detection and playback stay off. Older builds can drop newer fields. Never open the current profile with an older build. To roll back, quit Attune and use a separate OS account or a copy of the profile saved before updating. Use this build or later to restore its backup.
+| Default | Action | Where |
+| --- | --- | --- |
+| `Ctrl+Shift+B` | Show or hide the bar | System-wide |
+| `Ctrl+Alt+Space` | Pause and take a resume note | System-wide during focus |
+| `Ctrl+Shift+Space` | Capture a thought | System-wide |
+| `Space` | Start, pause or resume | Focus or bar, outside controls |
+| `Ctrl+K` | Capture a thought | Inside Attune |
+| `Ctrl+N` / `F2` | Add a task / rename the focused task | Main window |
+| `Ctrl+1` through `Ctrl+6` | Switch views in sidebar order | Main window |
+| `Ctrl+,` | Open Settings | Main window |
+| `F11` / `Esc` | Enter / leave immersive focus | Main window |
 
-## Verification
+Change or disable global shortcuts in **Settings → Shortcuts**. In Capture, Enter saves and Esc cancels.
+
+## Privacy and focus detection
+
+During a Digital, Study or Reading session, choose **Detection off** in Focus to share the active app and idle time with Attune. Including window titles is a separate choice. Click the bar's shield or pause to stop detection. **Off track** works without it.
+
+Attune saves records in an **unencrypted** SQLite database at `%APPDATA%\Attune\attune.sqlite`. With permission, that can include app names and estimated durations. Sampled titles stay in memory. See [Privacy](PRIVACY.md) for exact controls, what persists and how to delete records.
+
+## Backups and updates
+
+- **Before updating**, save edits and pause the timer. Choose **Settings → Data → Save backup**. If your 0.2.0 build lacks this option, use **Export JSON**. Both files are unencrypted. Keep them private and outside the app and profile folders.
+- **Update manually.** Quit Attune, then copy `%APPDATA%\Attune` to a safe place for rollback. Verify and extract the new ZIP into a fresh folder. Launch under the same Windows account to reuse your profile. Check tasks and history before removing the old app folder.
+- **Restore only if needed.** Finish the current session and review, save pending edits, then choose **Settings → Data → Restore**. Select a trusted backup or compatible JSON export. Confirming **Replace data** overwrites all current records and settings. A running session returns paused. Old exports recover only the time already recorded.
+- **Rollback.** Older builds can drop newer data. Keep the current profile separate. Use the old build only with a copy of its pre-update profile or a different Windows account.
+
+## Uninstall
+
+Quit Attune and delete its extracted folder. The ZIP adds no installer or Start menu shortcut. Your profile remains. To remove it too, delete only `%APPDATA%\Attune` after quitting. Remove any separately saved backups and exports you no longer need.
+
+## Help and feedback
+
+Check [known issues](KNOWN_ISSUES.md), [release notes](RELEASE_NOTES.md) and the [changelog](CHANGELOG.md). Report a bug or request a feature in [GitHub Issues](https://github.com/InTheAfterWorld/attune/issues). Use sample data and remove private details from screenshots. Never attach your database or backups.
+
+## Build from source
+
+Use Node.js 24 and npm. For development, run `npm ci` followed by `npm run dev`. Use a separate account to keep an existing workspace isolated. To preview a production build, run `npm run build` followed by `npm start`. Windows package verification uses PowerShell 7 (`pwsh`).
 
 ```sh
 npm run typecheck
 npm run lint
 npm test
 npm run e2e
+npm run package:win
 ```
 
-The desktop tests use Playwright with the installed Electron executable. They create disposable profiles with live observation disabled. Set `ATTUNE_SHOTS` to a directory to capture the visual suite. After packaging, run `node tests/packaged.mjs release/win-unpacked/Attune.exe` on Windows to exercise the executable. Set `ATTUNE_REAL_MINUTE=1` for the real deadline check.
+The Windows ZIP and checksum file go to `release/`. The ZIP includes `PRIVACY.md`, `THIRD-PARTY-NOTICES.txt` and `licenses/` alongside the executable. Open the local documents from **Settings → General → About Attune**.
 
-See [architecture](ARCHITECTURE.md), [decisions](DECISIONS.md), [verification](PROGRESS.md) and [next milestones](ROADMAP.md).
+For a release build, run `python scripts/ffmpeg-source.py` before packaging (Python 3.11+ and internet access). On Windows, set `ATTUNE_REAL_MINUTE=1` and use `npm run package:win -- --smoke` to test the extracted app. Distribute the corresponding FFmpeg source, `ffmpeg-source-electron-45.8.2.tar.gz`, with the ZIP and checksum file. Running Attune requires only the extracted ZIP.
+
+See [architecture](ARCHITECTURE.md), [verification history](PROGRESS.md) and the [Windows 11 checklist](docs/windows-acceptance.md).

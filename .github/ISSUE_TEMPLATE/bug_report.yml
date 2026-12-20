@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a problem in the Windows desktop app.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Reports are public.** Use sample tasks and notes. Remove names, app and window titles, links, file paths, account details and other private information from text and screenshots.
+        Never attach your Attune profile, database, backup, export or raw logs.
+  - type: input
+    id: attune_version
+    attributes:
+      label: Attune version
+      description: See Settings → General → About Attune. If launch failed, use the ZIP filename.
+      placeholder: 0.3.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows version and build
+      description: Press Win+R, enter winver and copy just the version and OS build.
+      placeholder: Windows 11 x64, version and build number
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Display scaling and resolution
+      description: See Windows Settings → System → Display. For multiple monitors, include each scale and identify the primary screen.
+      placeholder: Primary 1920 × 1080 at 125%, secondary 2560 × 1440 at 100%
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start with how you opened Attune. Mention the view, timer state, actions and how often the issue happens.
+      placeholder: |
+        1. Start a Countdown session.
+        2. Show the bar with Ctrl+Shift+B.
+        3. Pause from the bar.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include any error message after removing private details.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Screenshots and additional context
+      description: Optional. Use a cropped screenshot with fictional data. Mention any recent update, display or audio change, sleep or lock, or detection setting that may matter. Leave detection off if it was off.
