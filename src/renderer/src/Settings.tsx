@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { X, LockKeyhole, Download, Plus, ArrowUpRight } from 'lucide-react'
+import { version } from '../../../package.json'
 import { prefs, useUI, useData, uid, win, monitor, navigate } from './state'
 import { Seg, NumberField, SavedField, Switch, Icon } from './ui'
 import { Slider } from './Soundscape'
@@ -162,14 +163,31 @@ export function Settings() {
         {tab === 'General' && (
           <>
             {toggle('closeToTray', 'Close to system tray')}
-            <Row label="Version">
-              <span>Attune 0.2.0</span>
-            </Row>
             <Row label="App">
               <button className="soft" onClick={() => win('quit')}>
                 Quit Attune
               </button>
             </Row>
+            <h3>About Attune</h3>
+            <Row label="Version">
+              <span className="select-text">{version}</span>
+            </Row>
+            <Row label="Local files">
+              <div className="row flex-wrap justify-end">
+                <button className="soft" onClick={() => win('privacy')}>
+                  Privacy policy
+                </button>
+                <button className="soft" onClick={() => win('licenses')}>
+                  Third-party licenses
+                </button>
+              </div>
+            </Row>
+            <Row label="Feedback">
+              <button className="soft" onClick={() => win('feedback')}>
+                GitHub issues <ArrowUpRight aria-hidden="true" />
+              </button>
+            </Row>
+            <p>GitHub issues are public. Leave out private tasks, notes and app names.</p>
           </>
         )}
         {tab === 'Appearance' && (

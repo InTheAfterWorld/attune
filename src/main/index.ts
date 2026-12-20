@@ -98,6 +98,7 @@ function stop() {
 function allowed() {
   return data.clock.phase === 'running' && !data.clock.rest && data.clock.work !== 'Offline'
 }
+const detectionError = 'Window detection unavailable. Monitoring stopped.'
 function startReader(titles: boolean) {
   if (!available || !allowed()) throw Error('Detection unavailable.')
   stop()
@@ -112,6 +113,7 @@ function startReader(titles: boolean) {
         deadline()
         if (!allowed() || !bar.isVisible()) {
           stop()
+          menu()
           publish()
           return
         }
@@ -131,11 +133,14 @@ function startReader(titles: boolean) {
       },
       () => {
         stop()
-        problem('Window detection unavailable. Monitoring stopped.')
+        menu()
+        problem(detectionError)
       }
     )
+    errors = errors.filter((e) => e !== detectionError)
   } catch {
     stop()
+    menu()
     publish()
     throw Error('Window detection unavailable.')
   }
@@ -450,11 +455,14 @@ function apply(a: Command) {
     (a.type === 'timer' && ['pause', 'finish', 'discard', 'restart'].includes(a.action)) ||
     (a.type === 'prefs' &&
       (a.patch.exclusions !== undefined || a.patch.rules !== undefined || a.patch.starterRules !== undefined))
-  )
+  ) {
     stop()
+    if (a.type === 'prefs') menu()
+  }
   try {
     persist(next)
   } catch {
+    menu()
     publish()
     throw Error('Could not save changes. Check disk space.')
   }
@@ -511,6 +519,17 @@ async function windowAction(w: BrowserWindow, action: WindowAction) {
     case 'quit':
       app.quit()
       break
+    case 'privacy':
+    case 'licenses': {
+      if (w !== main) throw Error('Use the main window.')
+      const file = action === 'privacy' ? 'PRIVACY.md' : 'THIRD-PARTY-NOTICES.txt'
+      const path = join(resources, '..', file)
+      if (await shell.openPath(path)) shell.showItemInFolder(path)
+      break
+    }
+    case 'feedback':
+      if (w !== main) throw Error('Use the main window.')
+      return shell.openExternal('https://github.com/InTheAfterWorld/attune/issues')
     case 'backup':
     case 'export': {
       if (w !== main) return

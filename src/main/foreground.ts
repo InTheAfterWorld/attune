@@ -47,6 +47,9 @@ export function observeWindow(
   }
   child.on('exit', fail).on('error', fail)
   child.stdin.on('error', fail)
+  // readline detaches its input error handler on close, before the pipe necessarily shuts down.
+  child.stdout.on('error', fail)
+  lines.on('error', fail).on('close', fail)
   lines.on('line', (line) => {
     if (stopped) return
     if (!expires || performance.now() > expires) return fail()
