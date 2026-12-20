@@ -2,26 +2,25 @@ name: Desktop checks
 
 on:
   push:
-    branches: [main, codex/attune-prototype, codex/attune-windows-regression]
-    paths-ignore: ['docs/**', '*.md']
+    branches: [main, codex/attune-prototype, codex/attune-windows-regression, release-preparation]
   pull_request:
-    paths-ignore: ['docs/**', '*.md']
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   windows:
-    runs-on: windows-latest
-    timeout-minutes: 15
+    runs-on: windows-2025
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       - name: Parse the Windows helper without collecting activity
         shell: powershell
@@ -37,23 +36,37 @@ jobs:
       - run: npm run e2e
         env:
           ATTUNE_SHOTS: test-results/screenshots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: Desktop-test-diagnostics
           path: test-results
           retention-days: 3
           if-no-files-found: ignore
-      - run: npm run package:win
-      - name: Launch the unpacked executable
+      - name: Prepare corresponding FFmpeg source
+        run: python scripts/ffmpeg-source.py
+      - name: Check licenses, package, extract and exercise the Windows ZIP
+        env:
+          ATTUNE_REAL_MINUTE: '1'
+        run: npm run package:win -- --smoke
+      - name: Confirm process exit and verify the final files independently
+        working-directory: release
         run: |
-          $archive = Get-Item release/*-win.zip
-          Expand-Archive $archive.FullName -DestinationPath "$env:RUNNER_TEMP/attune"
-          node tests/packaged.mjs "$env:RUNNER_TEMP/attune/Attune.exe"
-      - uses: actions/upload-artifact@v4
+          if (Get-Process -Name Attune -ErrorAction SilentlyContinue) { throw 'Attune is still running' }
+          $lines = Get-Content SHA256SUMS.txt
+          if ($lines.Count -ne 2) { throw 'Expected ZIP and FFmpeg source' }
+          foreach ($line in $lines) {
+            $hash, $file = $line -split '  ', 2
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $hash) { throw "Bad checksum for $file" }
+            Write-Host $file (Get-Item -LiteralPath $file).Length $hash
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Attune-Windows-x64
-          path: release/*-win.zip
+          path: |
+            release/Attune-*-windows-x64.zip
+            release/ffmpeg-source-electron-*.tar.gz
+            release/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: 30
