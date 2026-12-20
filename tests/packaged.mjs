@@ -136,8 +136,11 @@ try {
   await button(reopened, 'Start focus').click()
   await button(reopened, 'Pause').waitFor()
   const id = (await read(reopened)).clock.id
+  // On Windows Playwright launches via cmd.exe. Terminate the isolated app, not its shell.
+  const target = await desktop.evaluate(({ app }) => ({ pid: process.pid, profile: app.getPath('userData') }))
+  assert.equal(resolve(target.profile), profile)
   const closed = desktop.waitForEvent('close', { timeout: 15000 })
-  assert(desktop.process().kill('SIGKILL'))
+  assert(process.kill(target.pid, 'SIGKILL'))
   await closed
   desktop = undefined
   const recovered = await read(await launch('Discard session'))
