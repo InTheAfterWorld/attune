@@ -1,0 +1,98 @@
+name: Attune Windows 11 ARM compatibility QA
+
+on:
+  push:
+    branches: [qa/windows11-arm-6bdd9a6]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows11-arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Record Windows edition and architecture
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $os = Get-CimInstance Win32_OperatingSystem
+          $os | Select-Object Caption, Version, BuildNumber, OSArchitecture | Format-List
+          Write-Host "Runner architecture: $env:RUNNER_ARCH"
+          if ($os.Caption -notmatch 'Windows 11') { throw 'This runner is not Windows 11' }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6bdd9a6c4826524e24bffbe6ce4192f567edcd6b
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          architecture: x64
+          package-manager-cache: false
+
+      - name: Confirm exact release commit and x64 Node
+        run: |
+          git rev-parse HEAD
+          if ((git rev-parse HEAD) -ne '6bdd9a6c4826524e24bffbe6ce4192f567edcd6b') { throw 'Wrong commit' }
+          node -e "console.log(process.version, process.platform, process.arch); if (process.arch !== 'x64') process.exit(1)"
+
+      - name: Fetch the exact original Windows x64 artifact
+        id: artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'Attune 原始构建'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          gh run download 50651197719 --repo InTheAfterWorld/attune --name Attune-Windows-x64 --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          $zip = Join-Path $dir 'Attune-0.3.0-beta.1-windows-x64.zip'
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Original ZIP SHA256: $hash"
+          if ($hash -ne '31a3414eac25da0307343bc2be22d94c9a4fd9edfe06d8f4cade0e6bd70987c1') { throw 'Original artifact checksum mismatch' }
+          $lines = Get-Content (Join-Path $dir 'SHA256SUMS.txt')
+          foreach ($line in $lines) {
+            $expected, $name = $line -split '  ', 2
+            if ((Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected.ToLowerInvariant()) { throw "Checksum mismatch: $name" }
+          }
+          $expanded = Join-Path $env:RUNNER_TEMP 'Attune 测试'
+          Expand-Archive -LiteralPath $zip -DestinationPath $expanded
+          $exe = Join-Path $expanded 'Attune.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw 'Attune.exe missing' }
+          Get-Item -LiteralPath $exe | Select-Object -ExpandProperty VersionInfo | Format-List ProductName,FileVersion
+          Get-AuthenticodeSignature -FilePath $exe | Select-Object Status | Format-List
+          "ATTUNE_QA_EXE=$exe" >> $env:GITHUB_ENV
+
+      - name: Install pinned dependencies
+        id: deps
+        run: npm ci
+      - name: Typecheck
+        if: ${{ always() && steps.deps.outcome == 'success' }}
+        run: npm run typecheck
+      - name: Lint
+        if: ${{ always() && steps.deps.outcome == 'success' }}
+        run: npm run lint
+      - name: Unit tests
+        if: ${{ always() && steps.deps.outcome == 'success' }}
+        run: npm test
+      - name: Production build and license check
+        if: ${{ always() && steps.deps.outcome == 'success' }}
+        run: npm run licenses:check
+      - name: Packaged x64 application smoke test under Windows 11 ARM
+        if: ${{ always() && steps.deps.outcome == 'success' && steps.artifact.outcome == 'success' }}
+        env:
+          ATTUNE_REAL_MINUTE: '1'
+        run: node tests/packaged.mjs "$env:ATTUNE_QA_EXE"
+      - name: Source Electron end-to-end suite on Windows 11 ARM
+        if: ${{ always() && steps.deps.outcome == 'success' }}
+        env:
+          ATTUNE_SHOTS: test-results/screenshots
+        run: npm run e2e
+      - name: Check for leftover Attune application processes
+        if: ${{ always() && steps.artifact.outcome == 'success' }}
+        run: |
+          if (Get-Process -Name Attune -ErrorAction SilentlyContinue) { throw 'Attune.exe is still running' }
