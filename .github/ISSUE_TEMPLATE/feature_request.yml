@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an improvement to Attune.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Requests are public.** Use fictional examples. Omit private projects, notes, app names and identifying details. Never upload an Attune profile, database, backup or export.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe where you get stuck and how often this happens.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would help?
+      description: Explain the change and how you would know it worked.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and context
+      description: Optional. Share workarounds, relevant shortcuts, accessibility needs or privacy concerns. Use only redacted screenshots.
