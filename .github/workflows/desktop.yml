@@ -1,0 +1,100 @@
+name: Desktop checks
+
+on:
+  push:
+    branches: [main, release-preparation]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - name: Parse the Windows helper without collecting activity
+        shell: powershell
+        run: |
+          $errors = $null
+          $tokens = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path resources/foreground.ps1).Path, [ref]$tokens, [ref]$errors)
+          if ($errors) { throw $errors }
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run e2e
+        env:
+          ATTUNE_SHOTS: test-results/screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: Desktop-test-diagnostics
+          path: test-results
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Prepare corresponding FFmpeg source
+        run: python scripts/ffmpeg-source.py
+      - name: Check licenses, package, extract and exercise the Windows ZIP
+        env:
+          ATTUNE_REAL_MINUTE: '1'
+        run: npm run package:win -- --smoke
+      - name: Confirm process exit and verify the final files independently
+        working-directory: release
+        run: |
+          if (Get-Process -Name Attune -ErrorAction SilentlyContinue) { throw 'Attune is still running' }
+          $lines = Get-Content SHA256SUMS.txt
+          if ($lines.Count -ne 2) { throw 'Expected ZIP and FFmpeg source' }
+          foreach ($line in $lines) {
+            $hash, $file = $line -split '  ', 2
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $hash) { throw "Bad checksum for $file" }
+            Write-Host $file (Get-Item -LiteralPath $file).Length $hash
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Attune-Windows-x64
+          path: |
+            release/Attune-*-windows-x64.zip
+            release/ffmpeg-source-electron-*.tar.gz
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  publish-beta:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Attune v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Publish the verified Windows build as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version package.json)
+          electron=$(jq -r .devDependencies.electron package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          test "$(git log -1 --format=%s)" = "Release Attune v$version for Windows 11 x64"
+          test "$GITHUB_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          gh run download "$GITHUB_RUN_ID" -n Attune-Windows-x64 -D release
+          cd release
+          sha256sum --check SHA256SUMS.txt
+          gh release create "v$version" --target "$GITHUB_SHA" --prerelease \
+            --title "Attune v$version" --notes-file ../RELEASE_NOTES.md \
+            "Attune-$version-windows-x64.zip" "ffmpeg-source-electron-$electron.tar.gz" SHA256SUMS.txt

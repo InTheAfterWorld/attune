@@ -1,0 +1,89 @@
+Third-party credits and redistribution
+======================================
+
+Keep THIRD-PARTY-NOTICES.txt, this directory and both Electron license files
+with copies of the application. The upstream texts govern each component.
+This document grants no rights to Attune itself or its branding.
+
+Runtime
+-------
+
+Electron 45.8.2 ships under the MIT license in LICENSE.electron.txt.
+https://github.com/electron/electron/tree/v45.8.2
+
+LICENSES.chromium.html contains the runtime attribution and license texts.
+Search it for Node.js (including its dependencies), sqlite, ffmpeg, WebKit,
+SwiftShader, DirectX-Shader-Compiler or Vulkan Loader Components. SQLite's
+authors dedicate it to the public domain. This software is based in part on
+the work of the Independent JPEG Group.
+
+The Electron source tree above includes patches, release configuration and
+a DEPS file pinning the matching Chromium and Node.js versions. Source for
+Chromium components, including files under the Mozilla Public License, is
+available in the tagged tree and via its DEPS and third_party directories.
+https://chromium.googlesource.com/chromium/src/+/156.0.8078.159/
+https://github.com/nodejs/node/tree/v24.24.0
+https://sqlite.org/copyright.html
+
+Electron uses FFmpeg under the GNU Lesser General Public License, version
+2.1 or later. See FFmpeg-LGPL-2.1.txt and the ffmpeg entry in the Chromium
+notices. Attune ships Electron's shared library unchanged. For a compatible
+modified version, close Attune and replace ffmpeg.dll (libffmpeg.so on Linux)
+with an interface-compatible build. Preserve the rights to modify the work
+for personal use and reverse engineer it for debugging such modifications.
+
+When distributing the binary for download, offer the corresponding source
+archive, ffmpeg-source-electron-45.8.2.tar.gz, at the same download location.
+It contains Chromium's FFmpeg fork, Electron's patches, configuration files
+and build instructions. The source revision and patch series are also at
+https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f/
+https://github.com/electron/electron/tree/v45.8.2/patches/ffmpeg
+
+Application code
+----------------
+
+THIRD-PARTY-NOTICES.txt maps each package and version to its source and
+license. npm.txt preserves the copyright, permission and warranty notices.
+Sections shared by multiple packages contain identical terms. The entry
+packages re-export other listed modules. Vite and Rolldown provide runtime
+helpers. Tailwind CSS supplies the base styles and utilities.
+
+MIT, ISC and 0BSD permit commercial use. Keep the applicable copyright and
+permission notices. For Apache-2.0, include the license, preserve applicable
+attributions and any required NOTICE, and identify changes to modified files.
+Drizzle ORM by the Drizzle Team is bundled from the published package.
+The v1.0.0-rc.6 tree has no separate Drizzle ORM NOTICE file.
+https://github.com/drizzle-team/drizzle-orm/blob/v1.0.0-rc.6/LICENSE
+
+Motion's cubic easing code adapts Gaëtan Renaudeau's BezierEasing.
+See bezier-easing.txt for its MIT license.
+https://github.com/gre/bezier-easing/blob/687cbdfebba7edb2428c4760e035a6944a03f4d9/LICENSE
+Motion's HSL color conversion credits Michael Jackson's color algorithms.
+https://gist.github.com/mjackson/5311256
+
+Zod's date-time and Base64 validators cite these Stack Overflow sources.
+Brock Adams, ISO date-time pattern, adapted for configurable precision and offsets
+https://stackoverflow.com/a/3143231 | https://creativecommons.org/licenses/by-sa/2.5/
+Anders Tornblad, Base64 pattern, adapted with non-capturing groups
+https://stackoverflow.com/a/7874175 | https://creativecommons.org/licenses/by-sa/3.0/
+Keep attribution and the applicable share-alike terms for covered adaptations.
+
+Fonts, images and sound
+-----------------------
+
+Geist 1.800 and Geist Mono 1.701, Latin variable WOFF2, normal style.
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font).
+Fontsource supplies these files from Google Fonts. See npm.txt for both SIL
+Open Font License 1.1 texts. The fonts may accompany commercial software.
+Keep the copyright and license with the fonts, keep font derivatives under
+the OFL, observe reserved names where applicable and do not sell fonts alone.
+
+Lucide supplies the interface icons. Its ISC notice and the MIT terms for
+icons derived from Cole Bemis's Feather project both appear in npm.txt.
+The app icon is supplied as project artwork in resources/icon.svg, icon.png
+and icon.ico. Landscape.tsx draws the landscape locally on a canvas.
+
+AudioHost.tsx synthesizes soundscapes and chimes via Web Audio. No sampled
+recordings are included. The pink-noise coefficients match the economy
+filter published by Paul Kellett.
+https://www.musicdsp.org/en/latest/Filters/76-pink-noise-filter.html
